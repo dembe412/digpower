@@ -509,7 +509,7 @@ function renderProducts() {
 	if (!isVipPage) {
 		const cards = state.products.map((product, index) => {
 			const owned = state.ownedProducts.find((purchase) => purchase.product_id === product.id && ['pending', 'active'].includes(purchase.status));
-			const action = owned ? `<span class="product-status">${safe(owned.status === 'active' ? 'Active product' : 'Awaiting admin approval')}</span>` : `<button class="primary-button product-action" data-action="product-purchase" data-product-id="${safe(product.id)}">${state.token ? 'Choose MTN or Airtel' : 'Sign in to choose'} ${icon('arrow')}</button>`;
+			const action = owned ? `<span class="product-status">${safe(owned.status === 'active' ? 'Active product' : 'Awaiting admin approval')}</span>` : `<button class="primary-button product-action" data-action="${state.token ? 'product-purchase' : 'auth'}" data-product-id="${safe(product.id)}">${state.token ? 'Choose MTN or Airtel' : 'Sign in to choose'} ${icon('arrow')}</button>`;
 			return `<article class="product-card page-enter"><div class="product-card-visual" style="--product-image: url('${safe(product.image_path)}')"><img class="product-image" src="${safe(product.image_path)}" alt="${safe(product.name)} mineral product"><span class="product-number">PRODUCT ${String(index + 1).padStart(2, '0')}</span></div><div class="product-card-body"><div class="product-card-heading"><div><p class="eyebrow">Mineral product</p><h2>${safe(product.name)}</h2></div><span class="product-badge">${safe(product.code)}</span></div><p class="product-description">${safe(product.tagline || 'Activation after payment verification.')}</p><div class="product-details"><div><span>Product price</span><strong>${amount(product.cost_price)} UGX</strong></div><div><span>Indicative daily</span><strong>${amount(product.daily_income)} UGX/day</strong></div><div><span>Duration</span><strong>${product.duration_days ? `${safe(product.duration_days)} days` : 'Open'}</strong></div></div>${action}</div></article>`;
 		}).join('');
 		$('#page-content').innerHTML = `${heading('Products', 'Mineral products', 'Choose MTN or Airtel, send the product price, then submit your transaction ID for admin verification.')}<section class="product-grid">${cards || emptyPanel('No products are currently available.')}</section>`;
@@ -2096,6 +2096,7 @@ document.addEventListener('click', async (event) => {
 		else if (action === 'toggle-balance') { state.hiddenBalance = !state.hiddenBalance; renderHome(); }
 		else if (action === 'product-deposit') await startAction('deposit', { amount: button.dataset.productMin, productName: button.dataset.productName });
 		else if (action === 'product-purchase') {
+			if (!state.token) { authForm(); return; }
 			const product = state.products.find((item) => String(item.id) === button.dataset.productId);
 			const options = await api('deposit/options');
 			const methods = (options.methods || []).filter((method) => ['mtn', 'airtel'].includes(method.key));
@@ -2534,7 +2535,10 @@ document.addEventListener('click', async (event) => {
 			}
 		}
 		else await startAction(action);
-	} catch (error) { toast(error.message); }
+	} catch (error) {
+		if (action === 'product-purchase' && !state.token) authForm();
+		else toast(error.message);
+	}
 });
 
 document.addEventListener('submit', async (event) => {
@@ -2670,7 +2674,10 @@ document.addEventListener('submit', async (event) => {
 		try {
 			await api(`products/${form.dataset.productId}/purchases`, { method: 'POST', body: JSON.stringify({ payment_source: form.elements.payment_source.value, transaction_id: form.elements.transaction_id.value || null }) });
 			closeModal(); toast('Purchase submitted for admin review.'); await loadPage('products');
-		} catch (error) { errorElement.textContent = error.message; } finally { button.disabled = false; }
+		} catch (error) {
+			if (!state.token) authForm();
+			else errorElement.textContent = error.message;
+		} finally { button.disabled = false; }
 	}
 	else if (form.id === 'vip-purchase-form') {
 		event.preventDefault();
