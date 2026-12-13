@@ -151,6 +151,32 @@ class ChatFlowTest extends TestCase
             ->assertJsonCount(1, 'messages');
     }
 
+    public function test_bearer_authenticated_user_can_read_private_chat(): void
+    {
+        $user = User::factory()->create(['name' => 'Grace', 'is_active' => true]);
+        ChatMessage::create([
+            'type' => 'private',
+            'room' => 'user_'.$user->id,
+            'user_id' => $user->id,
+            'message' => 'Please help with my account.',
+        ]);
+        $token = $user->createToken('chat-test')->plainTextToken;
+
+        $response = $this->withToken($token)->getJson('/api/chat/messages?type=private');
+
+        $response->assertOk()
+            ->assertJsonPath('type', 'private')
+            ->assertJsonPath('room', 'user_'.$user->id)
+            ->assertJsonPath('messages.0.message', 'Please help with my account.');
+    }
+
+    public function test_guest_cannot_read_private_chat(): void
+    {
+        $this->getJson('/api/chat/messages?type=private')
+            ->assertUnauthorized()
+            ->assertJsonPath('error', 'Authentication required for private chat.');
+    }
+
     public function test_user_can_delete_their_own_message(): void
     {
         $user = User::factory()->create(['is_active' => true]);

@@ -13,7 +13,7 @@ class ChatController extends Controller
     public function messages(Request $request)
     {
         $type = $request->input('type', 'group');
-        $user = $request->user();
+        $user = $request->user('sanctum');
 
         if ($type === 'private') {
             if (! $user) {
