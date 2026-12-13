@@ -769,9 +769,20 @@ function scrollChatToBottom(smooth = true) {
 	}
 }
 
+function chatUsernameHue(username) {
+	const normalizedUsername = String(username || 'Member').trim().toLowerCase();
+	let hash = 2166136261;
+	for (let index = 0; index < normalizedUsername.length; index += 1) {
+		hash ^= normalizedUsername.charCodeAt(index);
+		hash = Math.imul(hash, 16777619);
+	}
+	return (hash >>> 0) % 360;
+}
+
 function renderChatBubble(msg) {
 	const isMine = Boolean(msg.is_me);
 	const isStaff = Boolean(msg.is_staff);
+	const senderHue = chatUsernameHue(msg.user_name);
 	const senderInitial = safe(msg.user_avatar || 'M');
 	const senderAvatarHtml = msg.user_avatar_url
 		? `<img src="${safe(msg.user_avatar_url)}" alt="">`
@@ -781,7 +792,7 @@ function renderChatBubble(msg) {
 	if (msg.reply_to) {
 		replyHtml = `
 			<div class="chat-reply-quote" data-action="focus-chat-message" data-msg-id="${safe(msg.reply_to.id)}">
-				<div class="chat-quote-sender">${safe(msg.reply_to.user_name)}</div>
+				<div class="chat-quote-sender" style="--chat-user-hue:${chatUsernameHue(msg.reply_to.user_name)}">${safe(msg.reply_to.user_name)}</div>
 				<div class="chat-quote-text">${msg.reply_to.image_url ? '📷 [Photo] ' : ''}${safe(msg.reply_to.message || '')}</div>
 			</div>
 		`;
@@ -813,7 +824,7 @@ function renderChatBubble(msg) {
 				${actionsHtml}
 				${!isMine ? `
 					<div class="chat-sender-header">
-						<span class="chat-sender-name" data-action="tag-chat-user" data-user="${safe(msg.user_name)}">${safe(msg.user_name)}</span>
+						<span class="chat-sender-name" style="--chat-user-hue:${senderHue}" data-action="tag-chat-user" data-user="${safe(msg.user_name)}">${safe(msg.user_name)}</span>
 						${isStaff ? `<span class="chat-staff-badge">Staff</span>` : ''}
 					</div>` : ''}
 				${replyHtml}
