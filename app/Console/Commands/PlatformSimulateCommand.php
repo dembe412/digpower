@@ -131,6 +131,8 @@ class PlatformSimulateCommand extends Command
                 'user_id' => $u->id,
                 'product_id' => $product->id,
                 'status' => 'pending',
+                'payment_method' => 'mtn',
+                'payment_number' => config('payments.methods.mtn.number'),
                 'principal' => $product->cost_price,
                 'daily_income' => $product->daily_income,
                 'duration_days' => $product->duration_days,

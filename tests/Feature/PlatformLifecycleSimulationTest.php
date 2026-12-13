@@ -133,7 +133,7 @@ class PlatformLifecycleSimulationTest extends TestCase
 
             Sanctum::actingAs($u);
             $res = $this->postJson("/api/products/{$product->id}/purchases", [
-                'payment_source' => 'manual',
+                'payment_source' => 'mtn',
                 'transaction_id' => $txid,
             ])->assertCreated()->json();
 

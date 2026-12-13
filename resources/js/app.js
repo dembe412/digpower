@@ -47,6 +47,7 @@ const state = {
 	vip: null,
 	products: [],
 	ownedProducts: [],
+	depositPaymentMethod: null,
 	mining: null,
 	miningTab: 'arena',
 	miningHistory: null,
@@ -508,10 +509,10 @@ function renderProducts() {
 	if (!isVipPage) {
 		const cards = state.products.map((product, index) => {
 			const owned = state.ownedProducts.find((purchase) => purchase.product_id === product.id && ['pending', 'active'].includes(purchase.status));
-			const action = owned ? `<span class="product-status">${safe(owned.status === 'active' ? 'Active product' : 'Awaiting admin approval')}</span>` : `<button class="primary-button product-action" data-action="product-purchase" data-product-id="${safe(product.id)}">${state.token ? 'Submit manual payment' : 'Sign in to choose'} ${icon('arrow')}</button>`;
-			return `<article class="product-card page-enter"><div class="product-card-visual" style="--product-image: url('${safe(product.image_path)}')"><img class="product-image" src="${safe(product.image_path)}" alt="${safe(product.name)} mineral product"><span class="product-number">PRODUCT ${String(index + 1).padStart(2, '0')}</span></div><div class="product-card-body"><div class="product-card-heading"><div><p class="eyebrow">Mineral product</p><h2>${safe(product.name)}</h2></div><span class="product-badge">${safe(product.code)}</span></div><p class="product-description">${safe(product.tagline || 'Manual activation after payment verification.')}</p><div class="product-details"><div><span>Product price</span><strong>${amount(product.cost_price)} UGX</strong></div><div><span>Indicative daily</span><strong>${amount(product.daily_income)} UGX/day</strong></div><div><span>Duration</span><strong>${product.duration_days ? `${safe(product.duration_days)} days` : 'Open'}</strong></div></div>${action}</div></article>`;
+			const action = owned ? `<span class="product-status">${safe(owned.status === 'active' ? 'Active product' : 'Awaiting admin approval')}</span>` : `<button class="primary-button product-action" data-action="product-purchase" data-product-id="${safe(product.id)}">${state.token ? 'Choose MTN or Airtel' : 'Sign in to choose'} ${icon('arrow')}</button>`;
+			return `<article class="product-card page-enter"><div class="product-card-visual" style="--product-image: url('${safe(product.image_path)}')"><img class="product-image" src="${safe(product.image_path)}" alt="${safe(product.name)} mineral product"><span class="product-number">PRODUCT ${String(index + 1).padStart(2, '0')}</span></div><div class="product-card-body"><div class="product-card-heading"><div><p class="eyebrow">Mineral product</p><h2>${safe(product.name)}</h2></div><span class="product-badge">${safe(product.code)}</span></div><p class="product-description">${safe(product.tagline || 'Activation after payment verification.')}</p><div class="product-details"><div><span>Product price</span><strong>${amount(product.cost_price)} UGX</strong></div><div><span>Indicative daily</span><strong>${amount(product.daily_income)} UGX/day</strong></div><div><span>Duration</span><strong>${product.duration_days ? `${safe(product.duration_days)} days` : 'Open'}</strong></div></div>${action}</div></article>`;
 		}).join('');
-		$('#page-content').innerHTML = `${heading('Products', 'Mineral products', 'Choose a product, pay manually, then submit your transaction ID for admin verification.')}<section class="product-grid">${cards || emptyPanel('No products are currently available.')}</section>`;
+		$('#page-content').innerHTML = `${heading('Products', 'Mineral products', 'Choose MTN or Airtel, send the product price, then submit your transaction ID for admin verification.')}<section class="product-grid">${cards || emptyPanel('No products are currently available.')}</section>`;
 		renderIcons(); setNav(); return;
 	}
 	const pageTitle = isVipPage ? 'VIP levels' : 'Products';
@@ -807,7 +808,6 @@ function renderChatBubble(msg) {
 
 	return `
 		<div class="chat-bubble-row ${isMine ? 'mine' : 'theirs'}" id="chat-msg-${safe(msg.id)}">
-			${!isMine ? `<div class="chat-avatar" style="width:32px;height:32px;font-size:12px;flex-shrink:0;">${senderInitial}</div>` : ''}
 			<div class="chat-avatar" style="width:32px;height:32px;font-size:12px;flex-shrink:0;">${senderAvatarHtml}</div>
 			<div class="chat-bubble ${isMine ? 'mine' : 'theirs'}">
 				${actionsHtml}
@@ -886,7 +886,6 @@ function renderChat() {
 	const isGroup = (state.chatType || 'group') === 'group';
 	const title = isGroup ? 'DigiPowerX Community' : 'Private Consultation & Support';
 	const subtitle = isGroup ? '438+ active miners · Public community group' : 'Direct encrypted 1-on-1 thread with account manager';
-	const initial = isGroup ? '👥' : '💬';
 	const otherMsg = !isGroup ? (state.chatMessages || []).find((m) => !m.is_me && m.user_avatar_url) : null;
 	const headerAvatarHtml = (!isGroup && otherMsg?.user_avatar_url)
 		? `<img src="${safe(otherMsg.user_avatar_url)}" alt="">`
@@ -934,7 +933,6 @@ function renderChat() {
 			<header class="chat-header">
 				<div class="chat-header-user">
 					<div class="chat-avatar-wrap">
-						<div class="chat-avatar">${initial}</div>
 						<div class="chat-avatar">${headerAvatarHtml}</div>
 						<span class="chat-online-dot"></span>
 					</div>
@@ -1117,7 +1115,7 @@ function renderMe() {
 		</div>` : ''}
 		${ownedCards ? `<p class="account-section-title">Owned products</p><section class="stacked-panels">${ownedCards || emptyPanel('No active products yet.')}</section>` : ''}
 		${profile?.is_admin ? `<p class="account-section-title">Administration</p><section class="account-menu"><button data-page="admin"><span class="menu-icon">${icon('settings')}</span><span>Staff Management Console</span><span class="menu-chevron">›</span></button></section>` : ''}
-		<p class="account-section-title">Wallet</p><section class="account-menu">${menuButton('deposit', 'Deposit funds', 'deposit')}${menuButton('withdraw', 'Withdraw funds', 'withdraw')}${menuButton('transfer', 'Transfer between wallets', 'transfer')}${menuButton('statement', 'Statements', 'statements')}${menuButton('statement', 'Deposit history', 'deposit-history')}${menuButton('statement', 'Withdrawal history', 'withdrawal-history')}</section><p class="account-section-title">Security and support</p><section class="account-menu">${menuButton('chat', 'Private 1-on-1 Support Chat', 'open-private-chat')}${menuButton('lock', 'Security PIN', 'set-pin')}${menuButton('shield', 'Authenticator', 'totp')}${menuButton('user', 'Change password', 'password')}${menuButton('bell', 'Notifications', 'notifications')}${menuButton('help', 'FAQ and support', 'faq')}</section>
+		<p class="account-section-title">Wallet</p><section class="account-menu">${menuButton('deposit', 'Deposit funds', 'deposit')}${menuButton('withdraw', 'Withdraw funds', 'withdraw')}${menuButton('transfer', 'Transfer between wallets', 'transfer')}${menuButton('statement', 'Statements', 'statements')}${menuButton('statement', 'Deposit history', 'deposit-history')}${menuButton('statement', 'Withdrawal history', 'withdrawal-history')}</section><p class="account-section-title">Security and support</p><section class="account-menu">${menuButton('chat', 'Private 1-on-1 Support Chat', 'open-private-chat')}${menuButton('lock', 'Security PIN', 'set-pin')}${menuButton('shield', profile?.totp_enabled ? 'Disable Authenticator' : 'Enable Authenticator', 'totp')}${menuButton('user', 'Change password', 'password')}${menuButton('bell', 'Notifications', 'notifications')}${menuButton('help', 'FAQ and support', 'faq')}</section>
 		${profile ? '<button class="secondary-button logout-button" data-action="logout">Sign out</button>' : '<button class="primary-button logout-button" data-action="auth">Sign in or create an account</button>'}`;
 	renderIcons(); setNav();
 }
@@ -1306,9 +1304,9 @@ function renderAdmin() {
 
 		const purchaseRows = purchases.map((purchase) => `
 			<div class="admin-table-row">
-				<strong>${safe(purchase.product?.name)}</strong>
+				<strong>${safe(purchase.product?.name)}<small>${amount(purchase.principal)} UGX</small></strong>
 				<span>${safe(purchase.user?.email || purchase.user?.phone)}</span>
-				<span>${safe(purchase.transaction_id || '—')}</span>
+				<span>${purchase.payment_method === 'wallet' ? 'Wallet payment' : `${safe(String(purchase.payment_method || 'Payment').toUpperCase())} · ${safe(purchase.payment_number || 'Number unavailable')} · TX ${safe(purchase.transaction_id || '—')}`}</span>
 				<span>${safe(purchase.status)}</span>
 				<span>
 					${purchase.status === 'pending' && isOpsAdmin ? `
@@ -1801,7 +1799,12 @@ function startHomeRefresh() {
 async function loadProfile() { if (!state.token) return; try { state.profile = await api('me'); } catch { clearSession(); } }
 function clearSession() { state.token = null; state.profile = null; state.home = null; sessionStorage.removeItem('dp_token'); updateIdentity(); }
 function toast(message) { const element = $('#toast'); element.textContent = message; element.classList.add('is-visible'); clearTimeout(toast.timer); toast.timer = setTimeout(() => element.classList.remove('is-visible'), 3300); }
-function showModal(content, kind) { state.modal = kind; $('#modal-content').innerHTML = content; $('#modal-backdrop').hidden = false; $('input,select,button', $('#modal-content'))?.focus(); }
+function showModal(content, kind) {
+	state.modal = kind;
+	const modalContent = $('#modal-content');
+	modalContent.innerHTML = content;
+	$('#modal-backdrop').hidden = false;
+}
 function closeModal() { $('#modal-backdrop').hidden = true; $('#modal-content').innerHTML = ''; state.modal = null; }
 
 function authForm(mode = 'login', prefillInviteCode = '') {
@@ -1822,11 +1825,13 @@ function actionForm(action, options = {}) {
 					{ key: 'trc20', name: 'USDT (TRC20)', number: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', account_name: 'DigiPowerX USDT Wallet', currency: 'USDT' },
 				];
 				const first = methods[0];
-				return `<div class="form-field"><label>1. Payment method<select name="payment_method" id="deposit-method-select">${methods.map((m) => `<option value="${safe(m.key)}" data-number="${safe(m.number)}" data-name="${safe(m.name)}" data-account="${safe(m.account_name || 'DigiPowerX')}" data-currency="${safe(m.currency || 'USDT')}">${safe(m.name)}</option>`).join('')}</select></label></div>` +
+				const selectedMethod = methods.find((method) => method.key === state.depositPaymentMethod) || first;
+				state.depositPaymentMethod = selectedMethod.key;
+				return `<div class="form-field" id="deposit-payment-methods"><span>1. Payment method</span><div class="payment-method-options" role="group" aria-label="Payment method">${methods.map((m) => `<button type="button" class="payment-method-option${m.key === selectedMethod.key ? ' is-selected' : ''}" data-deposit-method="${safe(m.key)}" data-number="${safe(m.number)}" data-name="${safe(m.name)}" data-account="${safe(m.account_name || 'DigiPowerX')}" aria-pressed="${m.key === selectedMethod.key}">${safe(m.name)}</button>`).join('')}</div><input type="hidden" name="payment_method" id="deposit-payment-method" value="${safe(selectedMethod.key)}"></div>` +
 					`<div class="result-box" style="margin-top:2px; display:grid; gap:6px;">` +
-					`<div style="display:flex; justify-content:space-between; align-items:center;"><span style="color:var(--muted); font-size:10px;">Provider:</span><strong id="deposit-provider-label" style="color:var(--ink); font-size:11px;">${safe(first.name)}</strong></div>` +
-					`<div style="display:flex; justify-content:space-between; align-items:center;"><span style="color:var(--muted); font-size:10px;">Number / Wallet:</span><div style="display:flex; align-items:center; gap:6px;"><code id="deposit-number-label" style="color:var(--lime); font-size:10px; word-break:break-all;">${safe(first.number)}</code><button type="button" class="form-switch" style="padding:0; text-decoration:underline; cursor:pointer;" id="deposit-copy-number">Copy</button></div></div>` +
-					`<div style="display:flex; justify-content:space-between; align-items:center;"><span style="color:var(--muted); font-size:10px;">Account name:</span><strong id="deposit-account-label" style="color:var(--ink); font-size:11px;">${safe(first.account_name || 'DigiPowerX')}</strong></div>` +
+					`<div style="display:flex; justify-content:space-between; align-items:center;"><span style="color:var(--muted); font-size:10px;">Provider:</span><strong id="deposit-provider-label" style="color:var(--ink); font-size:11px;">${safe(selectedMethod.name)}</strong></div>` +
+					`<div style="display:flex; justify-content:space-between; align-items:center;"><span style="color:var(--muted); font-size:10px;">Number / Wallet:</span><div style="display:flex; align-items:center; gap:6px;"><code id="deposit-number-label" style="color:var(--lime); font-size:10px; word-break:break-all;">${safe(selectedMethod.number)}</code><button type="button" class="form-switch" style="padding:0; text-decoration:underline; cursor:pointer;" id="deposit-copy-number">Copy</button></div></div>` +
+					`<div style="display:flex; justify-content:space-between; align-items:center;"><span style="color:var(--muted); font-size:10px;">Account name:</span><strong id="deposit-account-label" style="color:var(--ink); font-size:11px;">${safe(selectedMethod.account_name || 'DigiPowerX')}</strong></div>` +
 					`</div>` +
 					`<label class="form-field">2. Amount (${safe(options.currency || 'UGX')})<input name="amount" type="number" id="deposit-amount" min="${safe(options.min || 5000)}" value="${safe(options.amount || '')}" step="any" placeholder="Minimum 5,000 UGX" required></label>` +
 					`<label class="form-field">3. Transaction ID / Reference<input name="transaction_id" id="deposit-txid" required minlength="4" maxlength="120" placeholder="Enter reference from SMS or TX hash" autocomplete="off"></label>` +
@@ -1834,9 +1839,9 @@ function actionForm(action, options = {}) {
 			})(),
 			submit: 'Submit deposit',
 		},
-		withdraw: { title: 'Request withdrawal', intro: `Minimum ${amount(options.min || 5000)} UGX · ${safe(options.fee_pct || '0')}% fee. Payout is processed manually to your Mobile Money account.`, fields: `<label class="form-field">Wallet<select name="wallet"><option value="commission">Commission · ${amount(options.available?.commission)} UGX</option><option value="invest">Invest · ${amount(options.available?.invest)} UGX</option></select></label><label class="form-field">Payout provider<select name="payout_method"><option value="mtn">MTN Mobile Money</option><option value="airtel">Airtel Money</option></select></label><label class="form-field">Mobile Money phone number<input name="phone" type="tel" value="${safe(options.phone || state.profile?.phone || '')}" placeholder="e.g. 0770000000" required></label><label class="form-field">Amount (UGX)<input name="amount" type="number" min="${safe(options.min || 5000)}" step="1000" placeholder="Minimum 5,000 UGX" required></label><label class="form-field">Security PIN<input name="pin" type="password" inputmode="numeric" maxlength="6" required></label>${state.profile?.totp_enabled ? '<label class="form-field">Authenticator code<input name="totp_code" inputmode="numeric" maxlength="8"></label>' : ''}`, submit: 'Submit withdrawal' },
-		transfer: { title: 'Transfer between wallets', intro: 'Move eligible funds between your own wallets in UGX. Locked principal cannot be transferred.', fields: `<label class="form-field">From<select name="from"><option value="commission">Commission</option><option value="invest">Invest</option></select></label><label class="form-field">To<select name="to"><option value="invest">Invest</option><option value="commission">Commission</option></select></label><label class="form-field">Amount (UGX)<input name="amount" type="number" min="1000" step="100" required></label><label class="form-field">Security PIN<input name="pin" type="password" inputmode="numeric" maxlength="6"></label>${state.profile?.totp_enabled ? '<label class="form-field">Authenticator code<input name="totp_code" inputmode="numeric" maxlength="8"></label>' : ''}`, submit: 'Transfer funds' },
-		'set-pin': { title: 'Set security PIN', intro: 'Create a six-digit PIN to protect sensitive wallet actions.', fields: `<label class="form-field">Account password<input name="password" type="password" required></label><label class="form-field">New PIN<input name="new_pin" type="password" inputmode="numeric" minlength="6" maxlength="6" required></label>${state.profile?.has_pin ? '<label class="form-field">Current PIN<input name="current_pin" type="password" inputmode="numeric" maxlength="6" required></label>' : ''}`, submit: 'Save PIN' },
+		withdraw: { title: 'Request withdrawal', intro: `Minimum ${amount(options.min || 5000)} UGX · ${safe(options.fee_pct || '0')}% fee. Payout is processed manually to your Mobile Money account.`, fields: `<label class="form-field">Wallet<select name="wallet"><option value="commission">Commission · ${amount(options.available?.commission)} UGX</option><option value="invest">Invest · ${amount(options.available?.invest)} UGX</option></select></label><label class="form-field">Payout provider<select name="payout_method"><option value="mtn">MTN Mobile Money</option><option value="airtel">Airtel Money</option></select></label><label class="form-field">Mobile Money phone number<input name="phone" type="tel" value="${safe(options.phone || state.profile?.phone || '')}" placeholder="e.g. 0770000000" required></label><label class="form-field">Amount (UGX)<input name="amount" type="number" min="${safe(options.min || 5000)}" step="1000" placeholder="Minimum 5,000 UGX" required></label><label class="form-field">Security PIN<input name="pin" type="password" inputmode="numeric" maxlength="6" required></label>${state.profile?.totp_enabled ? '<label class="form-field">Authenticator code<input name="totp_code" inputmode="numeric" maxlength="8" required></label>' : ''}`, submit: 'Submit withdrawal' },
+		transfer: { title: 'Transfer between wallets', intro: 'Move eligible funds between your own wallets in UGX. Locked principal cannot be transferred.', fields: `<label class="form-field">From<select name="from"><option value="commission">Commission</option><option value="invest">Invest</option></select></label><label class="form-field">To<select name="to"><option value="invest">Invest</option><option value="commission">Commission</option></select></label><label class="form-field">Amount (UGX)<input name="amount" type="number" min="1000" step="100" required></label><label class="form-field">Security PIN<input name="pin" type="password" inputmode="numeric" maxlength="6" required></label>${state.profile?.totp_enabled ? '<label class="form-field">Authenticator code<input name="totp_code" inputmode="numeric" maxlength="8" required></label>' : ''}`, submit: 'Transfer funds' },
+		'set-pin': { title: 'Set security PIN', intro: 'Create a six-digit PIN to protect sensitive wallet actions.', fields: `<label class="form-field">Account password<input name="password" type="password" required></label><label class="form-field">New PIN<input name="new_pin" type="password" inputmode="numeric" minlength="6" maxlength="6" required></label>${state.profile?.has_pin ? '<label class="form-field">Current PIN<input name="current_pin" type="password" inputmode="numeric" maxlength="6" required></label>' : ''}${state.profile?.has_pin && state.profile?.totp_enabled ? '<label class="form-field">Authenticator code<input name="totp_code" inputmode="numeric" maxlength="8" required></label>' : ''}`, submit: 'Save PIN' },
 		password: { title: 'Change password', intro: 'Use a unique password with at least eight characters.', fields: `<label class="form-field">Current password<input name="current_password" type="password" required></label><label class="form-field">New password<input name="password" type="password" minlength="8" required></label><label class="form-field">Confirm new password<input name="password_confirmation" type="password" minlength="8" required></label>${state.profile?.totp_enabled ? '<label class="form-field">Authenticator code<input name="totp_code" inputmode="numeric" maxlength="8" required></label>' : ''}`, submit: 'Update password' },
 	};
 	const config = forms[action];
@@ -1968,8 +1973,16 @@ async function startAction(action, options = {}) {
 		}
 		showModal(`<p class="eyebrow">DigiPowerX</p><h2 id="modal-title">${action === 'events' ? 'Events and updates' : action === 'app' ? 'Mobile app' : 'About us'}</h2><div class="faq-list">${content || emptyPanel('Nothing is published yet.')}</div>`, action);
 	} else if (action === 'totp') {
-		const result = await api('account/totp/setup', { method: 'POST' });
-		showModal(`<p class="eyebrow">Account security</p><h2 id="modal-title">Authenticator setup</h2><p class="modal-intro">Add this secret to your authenticator app, then verify a code to enable it.</p><div class="result-box">${safe(result.secret)}</div><form class="form-stack" id="totp-form"><label class="form-field">Verification code<input name="code" inputmode="numeric" required></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Enable authenticator</button></form>`, 'totp');
+		if (state.profile?.totp_enabled) {
+			if (!state.profile.has_pin) {
+				showModal(`<p class="eyebrow">Account security</p><h2 id="modal-title">Set a security PIN first</h2><p class="modal-intro">A security PIN is required to disable your authenticator.</p><button class="primary-button" type="button" data-action="set-pin">Set security PIN</button>`, 'totp-disable');
+				return;
+			}
+			showModal(`<p class="eyebrow">Account security</p><h2 id="modal-title">Disable authenticator</h2><p class="modal-intro">Confirm your security PIN and authenticator code to disable two-factor sign-in.</p><form class="form-stack" id="totp-disable-form"><label class="form-field">Security PIN<input name="pin" type="password" inputmode="numeric" maxlength="6" required></label><label class="form-field">Authenticator code<input name="totp_code" inputmode="numeric" maxlength="8" required></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Disable authenticator</button></form>`, 'totp-disable');
+		} else {
+			const result = await api('account/totp/setup', { method: 'POST' });
+			showModal(`<p class="eyebrow">Account security</p><h2 id="modal-title">Authenticator setup</h2><p class="modal-intro">Add this secret to your authenticator app, then verify a code to enable it.</p><div class="result-box">${safe(result.secret)}</div><form class="form-stack" id="totp-form"><label class="form-field">Verification code<input name="code" inputmode="numeric" required></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Enable authenticator</button></form>`, 'totp');
+		}
 	}
 }
 
@@ -2009,7 +2022,10 @@ async function submitAction(form) {
 		}
 		if (action === 'withdraw') result = await api('withdrawals', { method: 'POST', body: JSON.stringify(data) });
 		else if (action === 'transfer') result = await api('transfer', { method: 'POST', body: JSON.stringify(data) });
-		else if (action === 'set-pin') result = await api('account/pin', { method: 'POST', body: JSON.stringify(data) });
+		else if (action === 'set-pin') {
+			result = await api('account/pin', { method: 'POST', body: JSON.stringify(data) });
+			if (state.profile) state.profile.has_pin = true;
+		}
 		else if (action === 'password') result = await api('account/password', { method: 'POST', body: JSON.stringify(data) });
 		toast(result?.message || 'Request submitted.'); closeModal(); await loadPage(state.page);
 	} catch (error) { errorElement.textContent = error.message; }
@@ -2017,6 +2033,26 @@ async function submitAction(form) {
 }
 
 document.addEventListener('click', async (event) => {
+	const depositMethodButton = event.target.closest('[data-deposit-method]');
+	if (depositMethodButton) {
+		const form = depositMethodButton.closest('#action-form');
+		if (form?.dataset.action === 'deposit') {
+			state.depositPaymentMethod = depositMethodButton.dataset.depositMethod;
+			$('#deposit-payment-method', form).value = state.depositPaymentMethod;
+			const provider = $('#deposit-provider-label');
+			const number = $('#deposit-number-label');
+			const account = $('#deposit-account-label');
+			if (provider) provider.textContent = depositMethodButton.dataset.name || state.depositPaymentMethod.toUpperCase();
+			if (number) number.textContent = depositMethodButton.dataset.number || '';
+			if (account) account.textContent = depositMethodButton.dataset.account || 'DigiPowerX';
+			$$('.payment-method-option', form).forEach((button) => {
+				const isSelected = button === depositMethodButton;
+				button.classList.toggle('is-selected', isSelected);
+				button.setAttribute('aria-pressed', String(isSelected));
+			});
+			return;
+		}
+	}
 	const pageButton = event.target.closest('[data-page]');
 	if (pageButton) { closeModal(); await loadPage(pageButton.dataset.page); return; }
 	const levelButton = event.target.closest('[data-team-level]');
@@ -2059,7 +2095,14 @@ document.addEventListener('click', async (event) => {
 		else if (action === 'close-modal') closeModal();
 		else if (action === 'toggle-balance') { state.hiddenBalance = !state.hiddenBalance; renderHome(); }
 		else if (action === 'product-deposit') await startAction('deposit', { amount: button.dataset.productMin, productName: button.dataset.productName });
-		else if (action === 'product-purchase') showModal(`<p class="eyebrow">Product payment</p><h2 id="modal-title">Buy ${safe(state.products.find((product) => String(product.id) === button.dataset.productId)?.name || 'product')}</h2><p class="modal-intro">Pay from an internal wallet for immediate activation, or submit a manual transaction for admin review.</p><form class="form-stack" id="product-purchase-form" data-product-id="${safe(button.dataset.productId)}"><label class="form-field">Payment source<select name="payment_source"><option value="manual">Manual external payment</option><option value="invest">Invest wallet</option><option value="commission">Commission wallet</option></select></label><label class="form-field">Transaction ID (manual only)<input name="transaction_id" maxlength="120"></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Submit purchase</button></form>`, 'product-purchase');
+		else if (action === 'product-purchase') {
+			const product = state.products.find((item) => String(item.id) === button.dataset.productId);
+			const options = await api('deposit/options');
+			const methods = (options.methods || []).filter((method) => ['mtn', 'airtel'].includes(method.key));
+			if (methods.length !== 2) throw new Error('MTN and Airtel payment options are not both available. Please contact support.');
+			const methodOptions = methods.map((method) => `<option value="${safe(method.key)}" data-number="${safe(method.number)}">${safe(method.name)}</option>`).join('');
+			showModal(`<p class="eyebrow">Product payment · ${amount(product?.cost_price)} UGX</p><h2 id="modal-title">Buy ${safe(product?.name || 'product')}</h2><p class="modal-intro">Choose MTN or Airtel. Your product starts earning after an administrator verifies your payment.</p><form class="form-stack" id="product-purchase-form" data-product-id="${safe(button.dataset.productId)}"><label class="form-field">Payment option<select name="payment_source" id="product-payment-source" required><option value="">Choose MTN or Airtel</option>${methodOptions}<option value="invest">Invest wallet</option><option value="commission">Commission wallet</option></select></label><label class="form-field payment-number-field" id="product-payment-number-field" hidden>Payment number<input id="product-payment-number" type="text" readonly placeholder="Choose MTN or Airtel above"></label><label class="form-field" id="product-transaction-field" hidden>Transaction ID<input name="transaction_id" id="product-transaction-id" maxlength="120" autocomplete="off"></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Submit purchase for approval</button></form>`, 'product-purchase');
+		}
 		else if (action === 'vip-purchase') showModal(`<p class="eyebrow">VIP qualification</p><h2 id="modal-title">Apply for ${safe(state.vip?.packages?.find((pkg) => String(pkg.id) === button.dataset.levelId)?.name || 'VIP')}</h2><p class="modal-intro">Your active product and qualified team are checked before payment. Wallet payments activate immediately; manual payments wait for admin review.</p><form class="form-stack" id="vip-purchase-form" data-level-id="${safe(button.dataset.levelId)}"><label class="form-field">Payment source<select name="payment_source"><option value="manual">Manual external payment</option><option value="invest">Invest wallet</option><option value="commission">Commission wallet</option></select></label><label class="form-field">Transaction ID (manual only)<input name="transaction_id" maxlength="120"></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Submit VIP application</button></form>`, 'vip-purchase');
 		else if (action === 'product-cashout') showModal(`<p class="eyebrow">Product earnings</p><h2 id="modal-title">Cash out earnings</h2><form class="form-stack" id="product-cashout-form" data-purchase-id="${safe(button.dataset.purchaseId)}"><label class="form-field">Payout provider<select name="payout_method"><option value="mtn">MTN Mobile Money</option><option value="airtel">Airtel Money</option></select></label><label class="form-field">Mobile Money phone number<input name="phone" type="tel" value="${safe(state.profile?.phone || '')}" placeholder="e.g. 0770000000" required></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Request cash-out</button></form>`, 'product-cashout');
 		else if (action === 'vip') await loadPage('vip');
@@ -2565,6 +2608,11 @@ document.addEventListener('submit', async (event) => {
 		try { const data = Object.fromEntries(new FormData(form).entries()); await api('account/totp/enable', { method: 'POST', body: JSON.stringify(data) }); if (state.profile) state.profile.totp_enabled = true; closeModal(); renderMe(); toast('Authenticator enabled.'); }
 		catch (error) { errorElement.textContent = error.message; }
 		finally { button.disabled = false; }
+	} else if (form.id === 'totp-disable-form') {
+		event.preventDefault(); const button = $('button[type="submit"]', form); const errorElement = $('[data-form-error]', form); button.disabled = true;
+		try { await api('account/totp/disable', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(form).entries())) }); if (state.profile) state.profile.totp_enabled = false; closeModal(); renderMe(); toast('Authenticator disabled.'); }
+		catch (error) { errorElement.textContent = error.message; }
+		finally { button.disabled = false; }
 	} else if (form.id === 'admin-announcement-form') {
 		event.preventDefault();
 		const data = Object.fromEntries(new FormData(form).entries());
@@ -2695,15 +2743,17 @@ document.addEventListener('submit', async (event) => {
 });
 
 document.addEventListener('change', (event) => {
-	if (event.target.id === 'deposit-method-select') {
-		const opt = event.target.selectedOptions?.[0];
-		if (!opt) return;
-		const prov = $('#deposit-provider-label');
-		const num = $('#deposit-number-label');
-		const acc = $('#deposit-account-label');
-		if (prov) prov.textContent = opt.dataset.name || opt.text;
-		if (num) num.textContent = opt.dataset.number || '';
-		if (acc) acc.textContent = opt.dataset.account || 'DigiPowerX';
+	if (event.target.id === 'product-payment-source') {
+		const option = event.target.selectedOptions?.[0];
+		const transactionId = $('#product-transaction-id');
+		const transactionField = $('#product-transaction-field');
+		const paymentNumber = $('#product-payment-number');
+		const paymentNumberField = $('#product-payment-number-field');
+		const isMobileMoney = ['mtn', 'airtel'].includes(event.target.value);
+		if (transactionId) transactionId.required = isMobileMoney;
+		if (transactionField) transactionField.hidden = !isMobileMoney;
+		if (paymentNumberField) paymentNumberField.hidden = !isMobileMoney;
+		if (paymentNumber) paymentNumber.value = isMobileMoney ? option.dataset.number : '';
 	}
 	if (event.target.id === 'forex-from-select' || event.target.id === 'forex-to-select') {
 		updateForexPreview();

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Product;
 use App\Models\Purchase;
+use App\Models\Setting;
 use App\Services\ReferralService;
 use App\Services\WalletService;
 use Illuminate\Http\Request;
@@ -18,13 +19,18 @@ class PurchaseController extends Controller
     {
         abort_unless($product->is_active, 404, 'Product is unavailable.');
 
-        $request->merge(['payment_source' => $request->input('payment_source', 'manual')]);
         $data = $request->validate([
-            'payment_source' => ['required', 'in:manual,invest,commission'],
-            'transaction_id' => ['required_if:payment_source,manual', 'nullable', 'string', 'max:120', 'unique:purchases,transaction_id'],
+            'payment_source' => ['required', 'in:mtn,airtel,invest,commission'],
+            'transaction_id' => ['required_if:payment_source,mtn,airtel', 'nullable', 'string', 'max:120', 'unique:purchases,transaction_id'],
         ]);
 
-        $data['payment_source'] ??= 'manual';
+        $fromBalance = in_array($data['payment_source'], ['invest', 'commission'], true);
+        $paymentNumber = null;
+        if (! $fromBalance) {
+            $methods = Setting::get('payment_methods') ?: config('payments.methods', []);
+            $paymentNumber = $methods[$data['payment_source']]['number'] ?? null;
+            abort_unless(is_string($paymentNumber) && trim($paymentNumber) !== '', 503, 'Selected mobile money payment option is not configured.');
+        }
 
         abort_if($request->user()->purchases()
             ->where('product_id', $product->id)
@@ -32,12 +38,12 @@ class PurchaseController extends Controller
             ->exists(), 422, 'You already have an open purchase for this product.');
 
         try {
-            $purchase = DB::transaction(function () use ($request, $product, $data, $wallet, $referrals) {
-                $fromBalance = $data['payment_source'] !== 'manual';
+            $purchase = DB::transaction(function () use ($request, $product, $data, $wallet, $referrals, $fromBalance, $paymentNumber) {
                 $purchase = $request->user()->purchases()->create([
                     'product_id' => $product->id,
                     'status' => $fromBalance ? 'active' : 'pending',
-                    'payment_method' => $fromBalance ? 'wallet' : 'manual',
+                    'payment_method' => $fromBalance ? 'wallet' : $data['payment_source'],
+                    'payment_number' => $paymentNumber,
                     'transaction_id' => $data['transaction_id'] ?? 'BAL-'.strtoupper(Str::random(12)),
                     'principal' => $product->cost_price,
                     'daily_income' => $product->daily_income,

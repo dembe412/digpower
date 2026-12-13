@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Product;
+use App\Models\Setting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -26,11 +27,11 @@ class ProductPurchaseTest extends TestCase
         $product = Product::create(['code' => 'SILVER', 'name' => 'Silver', 'cost_price' => 50, 'daily_income' => 0.05, 'duration_days' => 30, 'is_active' => true]);
         Sanctum::actingAs($member);
 
-        $this->postJson("/api/products/{$product->id}/purchases", ['transaction_id' => 'TX-001'])
+        $this->postJson("/api/products/{$product->id}/purchases", ['payment_source' => 'mtn', 'transaction_id' => 'TX-001'])
             ->assertCreated()
             ->assertJsonPath('status', 'pending');
 
-        $this->postJson("/api/products/{$product->id}/purchases", ['transaction_id' => 'TX-002'])
+        $this->postJson("/api/products/{$product->id}/purchases", ['payment_source' => 'mtn', 'transaction_id' => 'TX-002'])
             ->assertUnprocessable()
             ->assertJsonPath('message', 'You already have an open purchase for this product.');
     }
@@ -41,7 +42,12 @@ class ProductPurchaseTest extends TestCase
         $admin = User::factory()->create(['is_admin' => true, 'is_active' => true]);
         $product = Product::create(['code' => 'BRONZE', 'name' => 'Bronze', 'cost_price' => 20, 'daily_income' => 0.02, 'duration_days' => 30, 'is_active' => true]);
         Sanctum::actingAs($member);
-        $purchase = $this->postJson("/api/products/{$product->id}/purchases", ['transaction_id' => 'TX-002'])->json();
+        $purchase = $this->postJson("/api/products/{$product->id}/purchases", ['payment_source' => 'mtn', 'transaction_id' => 'TX-002'])
+            ->assertCreated()
+            ->assertJsonPath('payment_method', 'mtn')
+            ->assertJsonPath('payment_number', config('payments.methods.mtn.number'))
+            ->assertJsonPath('activated_at', null)
+            ->json();
 
         Sanctum::actingAs($admin);
         $this->postJson("/api/admin/purchases/{$purchase['id']}/activate")
@@ -56,7 +62,7 @@ class ProductPurchaseTest extends TestCase
         $admin = User::factory()->create(['is_admin' => true, 'is_active' => true]);
         $product = Product::create(['code' => 'DIAMOND', 'name' => 'Diamond', 'cost_price' => 100, 'daily_income' => 0.1, 'duration_days' => 30, 'is_active' => true]);
         Sanctum::actingAs($member);
-        $purchase = $this->postJson("/api/products/{$product->id}/purchases", ['transaction_id' => 'TX-REBATE'])->json();
+        $purchase = $this->postJson("/api/products/{$product->id}/purchases", ['payment_source' => 'mtn', 'transaction_id' => 'TX-REBATE'])->json();
 
         Sanctum::actingAs($admin);
         $this->postJson("/api/admin/purchases/{$purchase['id']}/activate")->assertOk();
@@ -78,7 +84,7 @@ class ProductPurchaseTest extends TestCase
         $admin = User::factory()->create(['is_admin' => true, 'is_active' => true]);
         $product = Product::create(['code' => 'TRIPLE', 'name' => 'Triple', 'cost_price' => 100, 'daily_income' => 0.1, 'duration_days' => 30, 'is_active' => true]);
         Sanctum::actingAs($member);
-        $purchase = $this->postJson("/api/products/{$product->id}/purchases", ['transaction_id' => 'TX-TRIPLE'])->json();
+        $purchase = $this->postJson("/api/products/{$product->id}/purchases", ['payment_source' => 'mtn', 'transaction_id' => 'TX-TRIPLE'])->json();
 
         Sanctum::actingAs($admin);
         $this->postJson("/api/admin/purchases/{$purchase['id']}/activate")->assertOk();
@@ -97,7 +103,7 @@ class ProductPurchaseTest extends TestCase
         $admin = User::factory()->create(['is_admin' => true, 'is_active' => true]);
         $product = Product::create(['code' => 'REJECT', 'name' => 'Reject', 'cost_price' => 100, 'daily_income' => 0.1, 'duration_days' => 30, 'is_active' => true]);
         Sanctum::actingAs($member);
-        $purchase = $this->postJson("/api/products/{$product->id}/purchases", ['transaction_id' => 'TX-REJECT'])->json();
+        $purchase = $this->postJson("/api/products/{$product->id}/purchases", ['payment_source' => 'mtn', 'transaction_id' => 'TX-REJECT'])->json();
 
         Sanctum::actingAs($admin);
         $this->postJson("/api/admin/purchases/{$purchase['id']}/reject", ['note' => 'Payment not found'])->assertOk();
@@ -113,7 +119,7 @@ class ProductPurchaseTest extends TestCase
         $admin = User::factory()->create(['is_admin' => true, 'is_active' => true]);
         $product = Product::create(['code' => 'INACTIVE', 'name' => 'Inactive', 'cost_price' => 100, 'daily_income' => 0.1, 'duration_days' => 30, 'is_active' => true]);
         Sanctum::actingAs($member);
-        $purchase = $this->postJson("/api/products/{$product->id}/purchases", ['transaction_id' => 'TX-INACTIVE'])->json();
+        $purchase = $this->postJson("/api/products/{$product->id}/purchases", ['payment_source' => 'mtn', 'transaction_id' => 'TX-INACTIVE'])->json();
 
         Sanctum::actingAs($admin);
         $this->postJson("/api/admin/purchases/{$purchase['id']}/activate")->assertOk();
@@ -127,7 +133,7 @@ class ProductPurchaseTest extends TestCase
         $member = User::factory()->create(['is_active' => true]);
         $product = Product::create(['code' => 'AUTH', 'name' => 'Auth', 'cost_price' => 100, 'daily_income' => 0.1, 'duration_days' => 30, 'is_active' => true]);
         Sanctum::actingAs($member);
-        $purchase = $this->postJson("/api/products/{$product->id}/purchases", ['transaction_id' => 'TX-AUTH'])->json();
+        $purchase = $this->postJson("/api/products/{$product->id}/purchases", ['payment_source' => 'mtn', 'transaction_id' => 'TX-AUTH'])->json();
 
         $this->postJson("/api/admin/purchases/{$purchase['id']}/activate")
             ->assertForbidden();
@@ -156,6 +162,69 @@ class ProductPurchaseTest extends TestCase
         $this->postJson("/api/products/{$product->id}/purchases", ['payment_source' => 'invest'])
             ->assertUnprocessable()
             ->assertJsonValidationErrors('payment_source');
+
+        $this->assertDatabaseCount('purchases', 0);
+    }
+
+    public function test_member_submits_airtel_purchase_with_configured_number_for_admin_review(): void
+    {
+        $member = User::factory()->create(['is_active' => true]);
+        $admin = User::factory()->create(['is_admin' => true, 'is_active' => true]);
+        $product = Product::create(['code' => 'AIRTEL', 'name' => 'Airtel Product', 'cost_price' => 80, 'daily_income' => 0.5, 'duration_days' => 30, 'is_active' => true]);
+        $methods = config('payments.methods');
+        $methods['airtel']['number'] = '0701234567';
+        Setting::put('payment_methods', $methods);
+        Sanctum::actingAs($member);
+
+        $purchase = $this->postJson("/api/products/{$product->id}/purchases", [
+            'payment_source' => 'airtel',
+            'transaction_id' => 'AIR-TX-123',
+        ])->assertCreated()
+            ->assertJsonPath('payment_method', 'airtel')
+            ->assertJsonPath('payment_number', '0701234567')
+            ->assertJsonPath('transaction_id', 'AIR-TX-123')
+            ->assertJsonPath('status', 'pending')
+            ->json();
+
+        Sanctum::actingAs($admin);
+        $this->getJson('/api/admin/purchases?status=pending')
+            ->assertOk()
+            ->assertJsonPath('data.0.payment_method', 'airtel')
+            ->assertJsonPath('data.0.payment_number', '0701234567')
+            ->assertJsonPath('data.0.transaction_id', 'AIR-TX-123');
+        $this->assertDatabaseHas('purchases', [
+            'id' => $purchase['id'],
+            'payment_method' => 'airtel',
+            'payment_number' => '0701234567',
+            'transaction_id' => 'AIR-TX-123',
+            'status' => 'pending',
+        ]);
+    }
+
+    public function test_member_cannot_submit_generic_manual_payment_for_product(): void
+    {
+        $member = User::factory()->create(['is_active' => true]);
+        $product = Product::create(['code' => 'MANUAL', 'name' => 'Manual', 'cost_price' => 50, 'daily_income' => 0.25, 'duration_days' => 30, 'is_active' => true]);
+        Sanctum::actingAs($member);
+
+        $this->postJson("/api/products/{$product->id}/purchases", [
+            'payment_source' => 'manual',
+            'transaction_id' => 'OLD-TX-001',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('payment_source');
+
+        $this->assertDatabaseCount('purchases', 0);
+    }
+
+    public function test_mobile_money_purchase_requires_a_transaction_id(): void
+    {
+        $member = User::factory()->create(['is_active' => true]);
+        $product = Product::create(['code' => 'NO-TX', 'name' => 'No transaction id', 'cost_price' => 50, 'daily_income' => 0.25, 'duration_days' => 30, 'is_active' => true]);
+        Sanctum::actingAs($member);
+
+        $this->postJson("/api/products/{$product->id}/purchases", ['payment_source' => 'mtn'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('transaction_id');
 
         $this->assertDatabaseCount('purchases', 0);
     }
@@ -205,7 +274,7 @@ class ProductPurchaseTest extends TestCase
 
         // Purchase 1: Member buys their very first product (10% rebate of 50 = 5)
         Sanctum::actingAs($member);
-        $purchase1 = $this->postJson("/api/products/{$product1->id}/purchases", ['transaction_id' => 'TX-FIRST'])->json();
+        $purchase1 = $this->postJson("/api/products/{$product1->id}/purchases", ['payment_source' => 'mtn', 'transaction_id' => 'TX-FIRST'])->json();
 
         Sanctum::actingAs($admin);
         $this->postJson("/api/admin/purchases/{$purchase1['id']}/activate")->assertOk();
@@ -215,7 +284,7 @@ class ProductPurchaseTest extends TestCase
 
         // Purchase 2: Same member buys a second (subsequent) product later
         Sanctum::actingAs($member);
-        $purchase2 = $this->postJson("/api/products/{$product2->id}/purchases", ['transaction_id' => 'TX-SECOND'])->json();
+        $purchase2 = $this->postJson("/api/products/{$product2->id}/purchases", ['payment_source' => 'mtn', 'transaction_id' => 'TX-SECOND'])->json();
 
         Sanctum::actingAs($admin);
         $this->postJson("/api/admin/purchases/{$purchase2['id']}/activate")->assertOk();
