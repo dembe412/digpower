@@ -18,9 +18,21 @@ class HomeController extends Controller
     {
         $u = $r->user();
         $isGuest = ! $u instanceof User;
+        $activeEquipment = $isGuest
+            ? null
+            : $u->purchases()
+                ->where('status', 'active')
+                ->with('product:id,name')
+                ->latest('activated_at')
+                ->first();
 
         return response()->json([
             'ticker' => [],
+            'active_equipment' => $activeEquipment ? [
+                'product_name' => $activeEquipment->product?->name ?? 'Mining Equipment',
+                'daily_income' => (string) $activeEquipment->daily_income,
+                'activated_at' => $activeEquipment->activated_at?->toIso8601String(),
+            ] : null,
             'wallets' => [
                 'total_assets' => $isGuest ? '0' : $wallet->totalAssets($u),
                 'invest' => $isGuest ? '0' : (string) $u->invest_balance,

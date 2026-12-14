@@ -84,6 +84,7 @@ class HomeExperienceTest extends TestCase
         ]);
 
         $this->assertSame([], $response->json('top_miners'));
+        $response->assertJsonPath('active_equipment', null);
         $this->assertSame(0, User::count());
         $this->assertSame(0, Stake::count());
         $this->assertNotEmpty($response->json('prices'));

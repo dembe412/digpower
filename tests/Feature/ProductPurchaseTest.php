@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Product;
 use App\Models\Setting;
 use App\Models\User;
+use App\Models\VipLevel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Laravel\Sanctum\Sanctum;
@@ -53,6 +54,68 @@ class ProductPurchaseTest extends TestCase
         $this->postJson("/api/admin/purchases/{$purchase['id']}/activate")
             ->assertOk()
             ->assertJsonPath('status', 'active');
+    }
+
+    public function test_activation_appears_in_admin_and_customer_equipment_views(): void
+    {
+        $member = User::factory()->create(['name' => 'Equipment Customer', 'is_active' => true]);
+        $admin = User::factory()->create(['is_admin' => true, 'is_active' => true]);
+        $product = Product::create([
+            'code' => 'EQUIPPED',
+            'name' => 'Equipped Miner',
+            'cost_price' => 20000,
+            'daily_income' => 500,
+            'duration_days' => 30,
+            'is_active' => true,
+        ]);
+        VipLevel::firstOrCreate(['level' => 0], ['name' => 'Base', 'min_deposit' => 0]);
+
+        Sanctum::actingAs($member);
+        $purchase = $this->postJson("/api/products/{$product->id}/purchases", [
+            'payment_source' => 'mtn',
+            'transaction_id' => 'TX-EQUIPMENT-LIST',
+        ])->assertCreated()
+            ->assertJsonPath('status', 'pending')
+            ->json();
+
+        $this->getJson('/api/home')
+            ->assertOk()
+            ->assertJsonPath('active_equipment', null);
+
+        Sanctum::actingAs($admin);
+        $this->getJson('/api/admin/users?filter=with_product')
+            ->assertOk()
+            ->assertJsonPath('stats.with_product', 0)
+            ->assertJsonCount(0, 'clients.data');
+
+        $this->postJson("/api/admin/purchases/{$purchase['id']}/activate")
+            ->assertOk()
+            ->assertJsonPath('status', 'active');
+
+        $this->getJson('/api/admin/purchases?status=active')
+            ->assertOk()
+            ->assertJsonPath('data.0.status', 'active')
+            ->assertJsonPath('data.0.user_id', $member->id)
+            ->assertJsonPath('data.0.product.name', 'Equipped Miner');
+
+        $this->getJson('/api/admin/users?filter=with_product')
+            ->assertOk()
+            ->assertJsonPath('stats.with_product', 1)
+            ->assertJsonPath('clients.data.0.id', $member->id)
+            ->assertJsonPath('clients.data.0.active_products.0.product_name', 'Equipped Miner')
+            ->assertJsonPath('clients.data.0.active_products.0.daily_income', '500.000000');
+
+        Sanctum::actingAs($member);
+        $this->getJson('/api/products/owned')
+            ->assertOk()
+            ->assertJsonPath('0.status', 'active')
+            ->assertJsonPath('0.product.name', 'Equipped Miner')
+            ->assertJsonPath('0.daily_income', '500.000000');
+
+        $this->getJson('/api/home')
+            ->assertOk()
+            ->assertJsonPath('active_equipment.product_name', 'Equipped Miner')
+            ->assertJsonPath('active_equipment.daily_income', '500.000000');
     }
 
     public function test_product_activation_pays_the_configured_referral_rebate(): void
