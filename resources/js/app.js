@@ -825,10 +825,10 @@ function clearChatDraft() {
 	state.chatShowTags = false;
 }
 
-async function loadPrivateChatImage(image) {
-	image.dataset.privateImageLoaded = 'true';
+async function loadPrivateChatImage(imageWrap) {
+	imageWrap.dataset.privateImageLoaded = 'true';
 	try {
-		const response = await fetch(image.dataset.privateImageUrl, {
+		const response = await fetch(imageWrap.dataset.privateImageUrl, {
 			headers: { Accept: 'image/*', Authorization: `Bearer ${state.token}` },
 		});
 		if (response.status === 401) {
@@ -839,22 +839,24 @@ async function loadPrivateChatImage(image) {
 
 		const objectUrl = URL.createObjectURL(await response.blob());
 		state.chatImageObjectUrls.push(objectUrl);
+		const image = $('img.chat-bubble-image', imageWrap);
 		image.src = objectUrl;
 		image.dataset.imgUrl = objectUrl;
 		image.hidden = false;
-		image.previousElementSibling?.remove();
+		$('.chat-image-loading', imageWrap)?.remove();
 	} catch (error) {
 		console.error('Unable to load private chat image.', error);
-		if (image.previousElementSibling) image.previousElementSibling.textContent = 'Private image could not be loaded.';
+		const placeholder = $('.chat-image-loading', imageWrap);
+		if (placeholder) placeholder.textContent = 'Private image could not be loaded.';
 	}
 }
 
 function loadPrivateChatImages(container) {
-	const images = $$('img[data-private-image-url]:not([data-private-image-loaded])', container);
-	if (!images.length) return;
+	const imageWraps = $$('.chat-image-wrap[data-private-image-url]:not([data-private-image-loaded])', container);
+	if (!imageWraps.length) return;
 
 	if (!('IntersectionObserver' in window)) {
-		images.forEach((image) => loadPrivateChatImage(image));
+		imageWraps.forEach((imageWrap) => loadPrivateChatImage(imageWrap));
 		return;
 	}
 
@@ -869,7 +871,7 @@ function loadPrivateChatImages(container) {
 		}, { root: container, rootMargin: '160px' });
 	}
 
-	images.forEach((image) => state.chatImageObserver.observe(image));
+	imageWraps.forEach((imageWrap) => state.chatImageObserver.observe(imageWrap));
 }
 
 function renderChatBubble(msg) {
@@ -896,9 +898,9 @@ function renderChatBubble(msg) {
 		const isPrivateImage = msg.type === 'private' && String(msg.image_url).startsWith('/api/chat/messages/');
 		imageHtml = isPrivateImage
 			? `
-				<div class="chat-image-wrap">
+				<div class="chat-image-wrap" data-private-image-url="${safe(msg.image_url)}">
 					<div class="chat-image-loading">Loading private image…</div>
-					<img class="chat-bubble-image" data-action="view-image" data-img-url="" data-private-image-url="${safe(msg.image_url)}" alt="Shared private photo" loading="lazy" hidden>
+					<img class="chat-bubble-image" data-action="view-image" data-img-url="" alt="Shared private photo" loading="lazy" hidden>
 				</div>
 			`
 			: `
