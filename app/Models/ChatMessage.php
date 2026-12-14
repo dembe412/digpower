@@ -54,7 +54,7 @@ class ChatMessage extends Model
                 'user_name' => $replySenderName,
                 'user_avatar_url' => $replySender?->avatar_url,
                 'message' => $this->replyTo->message,
-                'image_url' => $this->replyTo->image_url,
+                'image_url' => $this->replyTo->responseImageUrl(),
             ];
         }
 
@@ -69,12 +69,25 @@ class ChatMessage extends Model
             'is_staff' => (bool) $this->is_staff,
             'is_me' => $viewer ? $this->user_id === $viewer->id : false,
             'message' => $this->message,
-            'image_url' => $this->image_url,
+            'image_url' => $this->responseImageUrl(),
             'mentions' => $this->mentions ?: [],
             'reply_to' => $reply,
             'created_at' => $this->created_at?->toIso8601String(),
             'time_formatted' => $this->created_at?->diffForHumans(null, true).' ago',
             'time_clock' => $this->created_at?->format('H:i'),
         ];
+    }
+
+    private function responseImageUrl(): ?string
+    {
+        if (! is_string($this->image_url) || $this->image_url === '') {
+            return null;
+        }
+
+        if ($this->type === 'private' && str_starts_with($this->image_url, 'private:')) {
+            return '/api/chat/messages/'.$this->id.'/image';
+        }
+
+        return $this->image_url;
     }
 }

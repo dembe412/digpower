@@ -153,10 +153,11 @@ class PlatformLifecycleSimulationTest extends TestCase
 
         $this->assertSame(50, $activePurchasesCount);
 
-        // 5. Daily Earnings Simulation: Fast-forward 2 days and test cash out
+        // 5. Daily Earnings Simulation: Fast-forward 2 days and test withdrawals
         Carbon::setTestNow(now()->addDays(2));
 
         $cashedOutEarningsCount = 0;
+        $minWithdrawal = (string) config('platform.withdrawal.min', 5000);
         for ($i = 0; $i < 20; $i++) {
             $u = $users[$i];
             $purchase = Purchase::where('user_id', $u->id)->where('status', 'active')->first();
@@ -165,11 +166,13 @@ class PlatformLifecycleSimulationTest extends TestCase
             }
 
             $avail = $purchase->availableToCashOut();
-            if (bccomp($avail, '0', 2) > 0) {
+            if (bccomp($avail, $minWithdrawal, 6) >= 0) {
                 Sanctum::actingAs($u);
                 $res = $this->postJson("/api/purchases/{$purchase->id}/cash-out", [
+                    'amount' => $avail,
                     'payout_method' => 'mtn',
                     'phone' => $u->phone,
+                    'account_name' => $u->name,
                 ])->assertCreated()->json();
 
                 $withdrawal = Withdrawal::findOrFail($res['id']);

@@ -6,6 +6,7 @@ use App\Models\ChatMessage;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -149,6 +150,150 @@ class ChatFlowTest extends TestCase
             ->assertOk()
             ->assertJsonPath('room', 'user_'.$user->id)
             ->assertJsonCount(1, 'messages');
+    }
+
+    public function test_user_cannot_reply_to_a_private_message_in_another_room(): void
+    {
+        $owner = User::factory()->create(['is_active' => true]);
+        $otherUser = User::factory()->create(['is_active' => true]);
+        $privateMessage = ChatMessage::create([
+            'type' => 'private',
+            'room' => 'user_'.$owner->id,
+            'user_id' => $owner->id,
+            'message' => 'Private account details.',
+        ]);
+        Sanctum::actingAs($otherUser);
+
+        $this->postJson('/api/chat/messages', [
+            'type' => 'private',
+            'reply_to_id' => $privateMessage->id,
+            'message' => 'I should not be able to quote this.',
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['reply_to_id']);
+
+        $this->assertDatabaseMissing('chat_messages', [
+            'room' => 'user_'.$otherUser->id,
+            'message' => 'I should not be able to quote this.',
+        ]);
+    }
+
+    public function test_admin_can_use_the_shared_private_chat_inbox(): void
+    {
+        $client = User::factory()->create(['name' => 'Private Client', 'is_active' => true]);
+        $admin = User::factory()->create(['is_admin' => true, 'is_active' => true]);
+        $clientMessage = ChatMessage::create([
+            'type' => 'private',
+            'room' => 'user_'.$client->id,
+            'user_id' => $client->id,
+            'message' => 'Please help with my account.',
+        ]);
+        Sanctum::actingAs($admin);
+
+        $this->getJson('/api/admin/chat/private-threads')
+            ->assertOk()
+            ->assertJsonPath('threads.0.user_id', $client->id)
+            ->assertJsonPath('threads.0.last_message', 'Please help with my account.');
+
+        $reply = $this->postJson('/api/chat/messages', [
+            'type' => 'private',
+            'target_user_id' => $client->id,
+            'reply_to_id' => $clientMessage->id,
+            'message' => 'Support is reviewing your request.',
+        ]);
+
+        $reply->assertCreated()
+            ->assertJsonPath('chat_message.room', 'user_'.$client->id)
+            ->assertJsonPath('chat_message.reply_to.id', $clientMessage->id)
+            ->assertJsonPath('chat_message.is_staff', true);
+
+        $this->assertDatabaseHas('chat_messages', [
+            'user_id' => $admin->id,
+            'recipient_id' => $client->id,
+            'room' => 'user_'.$client->id,
+            'message' => 'Support is reviewing your request.',
+        ]);
+
+        Sanctum::actingAs($client);
+        $this->getJson('/api/admin/chat/private-threads')->assertForbidden();
+    }
+
+    public function test_private_chat_images_are_stored_privately_and_authorized_by_room(): void
+    {
+        Storage::fake('local');
+        Storage::fake('public');
+        $owner = User::factory()->create(['is_active' => true]);
+        $admin = User::factory()->create(['is_admin' => true, 'is_active' => true]);
+        Sanctum::actingAs($owner);
+
+        $response = $this->post('/api/chat/messages', [
+            'type' => 'private',
+            'message' => 'Here is my payment proof.',
+            'image' => UploadedFile::fake()->image('proof.png', 400, 300),
+        ], ['Accept' => 'application/json']);
+
+        $response->assertCreated();
+        $messageId = $response->json('chat_message.id');
+        $imageUrl = $response->json('chat_message.image_url');
+        $message = ChatMessage::findOrFail($messageId);
+        $storedPath = substr($message->image_url, strlen('private:'));
+
+        $this->assertSame('/api/chat/messages/'.$messageId.'/image', $imageUrl);
+        $this->assertDatabaseHas('chat_messages', [
+            'id' => $messageId,
+            'image_url' => 'private:'.$storedPath,
+        ]);
+        Storage::disk('local')->assertExists($storedPath);
+        Storage::disk('public')->assertMissing('chat_attachments/'.basename($storedPath));
+
+        $this->get($imageUrl)->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private');
+
+        $otherUser = User::factory()->create(['is_active' => true]);
+        Sanctum::actingAs($otherUser);
+        $this->get($imageUrl)->assertNotFound();
+
+        Sanctum::actingAs($admin);
+        $this->get($imageUrl)->assertOk();
+    }
+
+    public function test_guest_cannot_access_a_private_chat_image(): void
+    {
+        $owner = User::factory()->create(['is_active' => true]);
+        $message = ChatMessage::create([
+            'type' => 'private',
+            'room' => 'user_'.$owner->id,
+            'user_id' => $owner->id,
+            'message' => 'Private attachment.',
+            'image_url' => 'private:chat_attachments/private/proof.png',
+        ]);
+
+        $this->getJson('/api/chat/messages/'.$message->id.'/image')->assertUnauthorized();
+    }
+
+    public function test_command_moves_existing_private_chat_images_out_of_public_storage(): void
+    {
+        Storage::fake('local');
+        Storage::fake('public');
+        $owner = User::factory()->create(['is_active' => true]);
+        $file = UploadedFile::fake()->image('legacy-proof.png', 400, 300);
+        $publicPath = $file->store('chat_attachments', 'public');
+        $message = ChatMessage::create([
+            'type' => 'private',
+            'room' => 'user_'.$owner->id,
+            'user_id' => $owner->id,
+            'message' => 'Old payment proof.',
+            'image_url' => Storage::disk('public')->url($publicPath),
+        ]);
+
+        $exitCode = Artisan::call('chat:secure-private-attachments');
+        $message->refresh();
+        $privatePath = 'chat_attachments/private/'.basename($publicPath);
+
+        $this->assertSame(0, $exitCode);
+        $this->assertSame('private:'.$privatePath, $message->image_url);
+        Storage::disk('local')->assertExists($privatePath);
+        Storage::disk('public')->assertMissing($publicPath);
     }
 
     public function test_bearer_authenticated_user_can_read_private_chat(): void

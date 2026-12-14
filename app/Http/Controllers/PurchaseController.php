@@ -69,25 +69,34 @@ class PurchaseController extends Controller
     public function cashOut(Request $request, Purchase $purchase, WalletService $wallet)
     {
         abort_unless($purchase->user_id === $request->user()->id, 403);
+        $minWithdrawal = config('platform.withdrawal.min', 5000);
         $data = $request->validate([
-            'phone' => ['nullable', 'string', 'max:30'],
-            'payout_method' => ['nullable', 'string', 'max:32'],
-            'account_name' => ['nullable', 'string', 'max:80'],
+            'amount' => ['required', 'numeric', 'min:'.$minWithdrawal],
+            'phone' => ['required', 'string', 'max:30'],
+            'payout_method' => ['required', 'in:mtn,airtel'],
+            'account_name' => ['required', 'string', 'max:80'],
             'network' => ['nullable', 'string', 'max:32'],
             'address' => ['nullable', 'string', 'max:120'],
+        ], [
+            'amount.min' => 'The minimum withdrawal amount is '.number_format((float) $minWithdrawal).' UGX.',
         ]);
 
         $u = $request->user();
-        $phone = $data['phone'] ?? $u->phone;
-        $payoutMethod = $data['payout_method'] ?? 'mobile_money';
-        $accountName = $data['account_name'] ?? $u->name;
+        $phone = $data['phone'];
+        $payoutMethod = $data['payout_method'];
+        $accountName = $data['account_name'];
         $network = $data['network'] ?? $payoutMethod;
         $address = $data['address'] ?? $phone;
+        $amount = bcadd((string) $data['amount'], '0', 6);
 
-        $withdrawal = DB::transaction(function () use ($request, $purchase, $wallet, $phone, $payoutMethod, $accountName, $network, $address) {
+        $withdrawal = DB::transaction(function () use ($request, $purchase, $wallet, $phone, $payoutMethod, $accountName, $network, $address, $amount) {
             $locked = Purchase::whereKey($purchase->id)->lockForUpdate()->firstOrFail();
-            $amount = $locked->availableToCashOut();
-            abort_unless($locked->status === 'active' && bccomp($amount, '0', 6) > 0, 422, 'No product earnings are available to cash out.');
+            $available = $locked->availableToCashOut();
+            abort_unless($locked->status === 'active' && bccomp($available, '0', 6) > 0, 422, 'No product earnings are available to withdraw.');
+            if (bccomp($amount, $available, 6) > 0) {
+                throw ValidationException::withMessages(['amount' => ['The amount exceeds your available product earnings.']]);
+            }
+
             $fee = bcdiv(bcmul($amount, (string) config('platform.withdrawal.fee_pct'), 8), '100', 6);
             $net = bcsub($amount, $fee, 6);
             $withdrawal = $request->user()->withdrawals()->create([

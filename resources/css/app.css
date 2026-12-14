@@ -90,6 +90,16 @@
 
 /* WhatsApp-style Chat UI */
 .chat-container{display:flex;flex-direction:column;height:calc(100vh - 130px);min-height:560px;max-height:780px;border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden;box-shadow:0 12px 36px rgba(0,0,0,0.35);margin-bottom:20px}
+.chat-inbox-container{height:auto;min-height:320px;max-height:calc(100vh - 180px)}
+.chat-inbox-list{display:grid;align-content:start;gap:8px;overflow:auto;padding:14px}
+.chat-inbox-thread{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;text-align:left;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.chat-inbox-thread:hover{border-color:var(--lime);background:rgba(255,255,255,0.03)}
+.chat-inbox-avatar{width:38px;height:38px;flex-shrink:0;border-radius:50%;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#32553b,#25D366);color:#fff;font-weight:700}
+.chat-inbox-copy{display:grid;gap:3px;min-width:0;flex:1}
+.chat-inbox-title{font-size:13px;font-weight:700;color:var(--ink)}
+.chat-inbox-meta,.chat-inbox-preview{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-inbox-count{font-size:10px;color:var(--muted);white-space:nowrap}
+.chat-image-loading{padding:18px 12px;color:var(--muted);font-size:11px}
 .chat-header{display:flex;align-items:center;justify-content:space-between;padding:12px 18px;background:rgba(25,32,28,0.95);border-bottom:1px solid var(--line);flex-shrink:0;z-index:2}
 .chat-header-user{display:flex;align-items:center;gap:12px}
 .chat-avatar-wrap{position:relative}

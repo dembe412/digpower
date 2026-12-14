@@ -292,25 +292,155 @@ class ProductPurchaseTest extends TestCase
         $this->assertDatabaseCount('purchases', 0);
     }
 
-    public function test_product_earnings_can_be_cashed_out_through_existing_withdrawal_flow(): void
+    public function test_product_earnings_can_be_withdrawn_in_a_partial_amount_through_existing_withdrawal_flow(): void
     {
         $member = User::factory()->create(['is_active' => true, 'invest_balance' => 100]);
-        $product = Product::create(['code' => 'EARN', 'name' => 'Earn', 'cost_price' => 40, 'daily_income' => 2, 'duration_days' => 30, 'is_active' => true]);
+        $admin = User::factory()->create(['is_admin' => true, 'is_active' => true]);
+        $product = Product::create(['code' => 'EARN', 'name' => 'Earn', 'cost_price' => 40, 'daily_income' => 2000, 'duration_days' => 30, 'is_active' => true]);
         Sanctum::actingAs($member);
         $purchase = $this->postJson("/api/products/{$product->id}/purchases", ['payment_source' => 'invest'])->json();
-        $activatedAt = Carbon::parse($purchase['activated_at']);
-        Carbon::setTestNow($activatedAt->addDays(3));
+        $this->travelTo(Carbon::parse($purchase['activated_at'])->addDays(3));
 
         $this->postJson("/api/purchases/{$purchase['id']}/cash-out", [
-            'network' => 'TRC20',
-            'address' => str_repeat('A', 20),
+            'amount' => 5000,
+            'payout_method' => 'mtn',
+            'phone' => '0771234567',
+            'account_name' => 'Test Recipient',
         ])->assertCreated()
-            ->assertJsonPath('amount', '6.000000');
+            ->assertJsonPath('amount', '5000.000000')
+            ->assertJsonPath('fee', '350.000000')
+            ->assertJsonPath('net_amount', '4650.000000')
+            ->assertJsonPath('payout_method', 'mtn')
+            ->assertJsonPath('phone', '0771234567')
+            ->assertJsonPath('account_name', 'Test Recipient');
 
-        $this->assertDatabaseHas('withdrawals', ['purchase_id' => $purchase['id'], 'status' => 'pending']);
+        $this->assertDatabaseHas('withdrawals', [
+            'purchase_id' => $purchase['id'],
+            'amount' => '5000.000000',
+            'phone' => '0771234567',
+            'account_name' => 'Test Recipient',
+            'status' => 'pending',
+        ]);
+        $this->assertDatabaseHas('transactions', [
+            'user_id' => $member->id,
+            'type' => 'product_earnings',
+            'amount' => '5000.000000',
+        ]);
+        $this->assertDatabaseHas('transactions', [
+            'user_id' => $member->id,
+            'type' => 'withdrawal',
+            'amount' => '-5000.000000',
+        ]);
         $this->assertSame('0', (string) $member->fresh()->commission_balance);
-        $this->assertSame('6.000000', (string) $product->purchases()->first()->cashed_out_amount);
-        Carbon::setTestNow();
+        $this->assertSame('5000.000000', (string) $product->purchases()->first()->cashed_out_amount);
+        $this->assertSame('1000.000000', $product->purchases()->first()->availableToCashOut());
+
+        Sanctum::actingAs($admin);
+        $this->getJson('/api/admin/withdrawals?status=pending')
+            ->assertOk()
+            ->assertJsonPath('data.0.phone', '0771234567')
+            ->assertJsonPath('data.0.account_name', 'Test Recipient')
+            ->assertJsonPath('data.0.payout_method', 'mtn');
+    }
+
+    public function test_product_earnings_withdrawal_rejects_an_amount_below_the_minimum(): void
+    {
+        $member = User::factory()->create(['is_active' => true, 'invest_balance' => 100]);
+        $product = Product::create(['code' => 'MINIMUM', 'name' => 'Minimum', 'cost_price' => 40, 'daily_income' => 2000, 'duration_days' => 30, 'is_active' => true]);
+        Sanctum::actingAs($member);
+        $purchase = $this->postJson("/api/products/{$product->id}/purchases", ['payment_source' => 'invest'])->json();
+        $this->travelTo(Carbon::parse($purchase['activated_at'])->addDays(3));
+
+        $this->postJson("/api/purchases/{$purchase['id']}/cash-out", [
+            'amount' => 4999,
+            'payout_method' => 'mtn',
+            'phone' => '0771234567',
+            'account_name' => 'Test Recipient',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('amount')
+            ->assertJsonPath('errors.amount.0', 'The minimum withdrawal amount is 5,000 UGX.');
+
+        $this->assertDatabaseCount('withdrawals', 0);
+        $this->assertSame('0.000000', $product->purchases()->first()->cashed_out_amount);
+    }
+
+    public function test_product_earnings_withdrawal_rejects_an_amount_above_available_earnings(): void
+    {
+        $member = User::factory()->create(['is_active' => true, 'invest_balance' => 100]);
+        $product = Product::create(['code' => 'MAXIMUM', 'name' => 'Maximum', 'cost_price' => 40, 'daily_income' => 2000, 'duration_days' => 30, 'is_active' => true]);
+        Sanctum::actingAs($member);
+        $purchase = $this->postJson("/api/products/{$product->id}/purchases", ['payment_source' => 'invest'])->json();
+        $this->travelTo(Carbon::parse($purchase['activated_at'])->addDays(3));
+
+        $this->postJson("/api/purchases/{$purchase['id']}/cash-out", [
+            'amount' => 6001,
+            'payout_method' => 'mtn',
+            'phone' => '0771234567',
+            'account_name' => 'Test Recipient',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('amount')
+            ->assertJsonPath('errors.amount.0', 'The amount exceeds your available product earnings.');
+
+        $this->assertDatabaseCount('withdrawals', 0);
+        $this->assertSame('0.000000', $product->purchases()->first()->cashed_out_amount);
+    }
+
+    public function test_product_earnings_withdrawal_requires_an_amount(): void
+    {
+        $member = User::factory()->create(['is_active' => true, 'invest_balance' => 100]);
+        $product = Product::create(['code' => 'REQUIRED', 'name' => 'Required', 'cost_price' => 40, 'daily_income' => 2000, 'duration_days' => 30, 'is_active' => true]);
+        Sanctum::actingAs($member);
+        $purchase = $this->postJson("/api/products/{$product->id}/purchases", ['payment_source' => 'invest'])->json();
+
+        $this->postJson("/api/purchases/{$purchase['id']}/cash-out", [
+            'payout_method' => 'mtn',
+            'phone' => '0771234567',
+            'account_name' => 'Test Recipient',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('amount')
+            ->assertJsonPath('errors.amount.0', 'The amount field is required.');
+
+        $this->assertDatabaseCount('withdrawals', 0);
+        $this->assertSame('0.000000', $product->purchases()->first()->cashed_out_amount);
+    }
+
+    public function test_product_earnings_withdrawal_rejects_a_non_numeric_amount(): void
+    {
+        $member = User::factory()->create(['is_active' => true, 'invest_balance' => 100]);
+        $product = Product::create(['code' => 'NUMERIC', 'name' => 'Numeric', 'cost_price' => 40, 'daily_income' => 2000, 'duration_days' => 30, 'is_active' => true]);
+        Sanctum::actingAs($member);
+        $purchase = $this->postJson("/api/products/{$product->id}/purchases", ['payment_source' => 'invest'])->json();
+
+        $this->postJson("/api/purchases/{$purchase['id']}/cash-out", [
+            'amount' => 'five thousand',
+            'payout_method' => 'mtn',
+            'phone' => '0771234567',
+            'account_name' => 'Test Recipient',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('amount')
+            ->assertJsonPath('errors.amount.0', 'The amount field must be a number.');
+
+        $this->assertDatabaseCount('withdrawals', 0);
+        $this->assertSame('0.000000', $product->purchases()->first()->cashed_out_amount);
+    }
+
+    public function test_product_earnings_withdrawal_requires_valid_mobile_money_recipient_details(): void
+    {
+        $member = User::factory()->create(['is_active' => true, 'invest_balance' => 100]);
+        $product = Product::create(['code' => 'PAYOUT', 'name' => 'Payout', 'cost_price' => 40, 'daily_income' => 2000, 'duration_days' => 30, 'is_active' => true]);
+        Sanctum::actingAs($member);
+        $purchase = $this->postJson("/api/products/{$product->id}/purchases", ['payment_source' => 'invest'])->json();
+
+        $this->postJson("/api/purchases/{$purchase['id']}/cash-out", [
+            'amount' => 5000,
+            'payout_method' => 'bank',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['payout_method', 'phone', 'account_name'])
+            ->assertJsonPath('errors.payout_method.0', 'The selected payout method is invalid.')
+            ->assertJsonPath('errors.phone.0', 'The phone field is required.')
+            ->assertJsonPath('errors.account_name.0', 'The account name field is required.');
+
+        $this->assertDatabaseCount('withdrawals', 0);
     }
 
     public function test_member_cannot_cash_out_another_members_product(): void

@@ -7,6 +7,8 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class ChatController extends Controller
 {
@@ -85,17 +87,37 @@ class ChatController extends Controller
                 $room = 'user_'.$recipientId;
             } else {
                 $room = 'user_'.$user->id;
-                // Default recipient is staff/admin
-                $recipientId = User::where('is_admin', true)->value('id');
             }
         } else {
             $room = 'community';
         }
 
+        if ($request->filled('reply_to_id')) {
+            $replyTo = ChatMessage::find($request->input('reply_to_id'));
+            if (! $replyTo || $replyTo->type !== $type || $replyTo->room !== $room) {
+                throw ValidationException::withMessages([
+                    'reply_to_id' => 'You can only reply to a message in this chat.',
+                ]);
+            }
+        }
+
         $imageUrl = null;
         if ($request->hasFile('image')) {
-            $path = $request->file('image')->store('chat_attachments', 'public');
-            $imageUrl = Storage::url($path);
+            if ($type === 'private') {
+                $path = $request->file('image')->store('chat_attachments/private', 'local');
+                if ($path === false) {
+                    throw new RuntimeException('Unable to store the private chat attachment.');
+                }
+
+                $imageUrl = 'private:'.$path;
+            } else {
+                $path = $request->file('image')->store('chat_attachments', 'public');
+                if ($path === false) {
+                    throw new RuntimeException('Unable to store the chat attachment.');
+                }
+
+                $imageUrl = Storage::disk('public')->url($path);
+            }
         }
 
         // Auto extract mentions from message
@@ -124,6 +146,34 @@ class ChatController extends Controller
             'message' => 'Sent successfully.',
             'chat_message' => $chatMessage->toResponseArray($user),
         ], 201);
+    }
+
+    public function image(Request $request, ChatMessage $chatMessage): BinaryFileResponse
+    {
+        $user = $request->user();
+        abort_unless($user, 401);
+        abort_unless($chatMessage->type === 'private', 404);
+        abort_unless(
+            $user->is_admin || $chatMessage->room === 'user_'.$user->id,
+            404
+        );
+        abort_unless(
+            is_string($chatMessage->image_url)
+                && str_starts_with($chatMessage->image_url, 'private:chat_attachments/private/'),
+            404
+        );
+
+        $path = substr($chatMessage->image_url, strlen('private:'));
+        $disk = Storage::disk('local');
+        abort_unless($disk->exists($path), 404);
+
+        $response = response()->file($disk->path($path), [
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+        $response->setPrivate();
+        $response->headers->set('Cache-Control', 'private, no-store');
+
+        return $response;
     }
 
     public function delete(Request $request, $id)

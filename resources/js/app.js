@@ -72,7 +72,11 @@ const state = {
 	chatType: 'group',
 	chatTargetUser: null,
 	chatMessages: [],
+	chatThreads: [],
 	chatPollTimer: null,
+	chatLoadError: null,
+	chatImageObjectUrls: [],
+	chatImageObserver: null,
 	chatReplyingTo: null,
 	chatAttachmentFile: null,
 	chatAttachmentPreview: null,
@@ -85,6 +89,32 @@ const safe = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&'
 const icon = (name) => icons[name] || '';
 const amount = (value, digits = 2) => { const number = Number(value); return Number.isFinite(number) ? number.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }) : '—'; };
 const maskedAmount = (value) => state.hiddenBalance ? '••••••' : amount(value);
+function productPayoutStorageKey() {
+	if (!state.profile?.id) throw new Error('Please sign in again before saving payout details.');
+	return `dpx-product-payout-details-${state.profile.id}`;
+}
+function readProductPayoutDetails() {
+	if (!state.profile?.id) return null;
+	const key = productPayoutStorageKey();
+	const stored = localStorage.getItem(key);
+	if (!stored) return null;
+
+	let details;
+	try {
+		details = JSON.parse(stored);
+	} catch (error) {
+		if (!(error instanceof SyntaxError)) throw error;
+		localStorage.removeItem(key);
+		return null;
+	}
+
+	if (!details || !['mtn', 'airtel'].includes(details.payout_method) || typeof details.phone !== 'string' || typeof details.account_name !== 'string') {
+		localStorage.removeItem(key);
+		return null;
+	}
+
+	return details;
+}
 const SOCIAL_CHANNELS = [
 	{ key: 'X', label: 'X', title: 'Share on X (Twitter)' },
 	{ key: 'f', label: 'f', title: 'Share on Facebook' },
@@ -780,6 +810,68 @@ function chatUsernameHue(username) {
 	return (hash >>> 0) % 360;
 }
 
+function clearChatImageObjectUrls() {
+	state.chatImageObserver?.disconnect();
+	state.chatImageObserver = null;
+	state.chatImageObjectUrls.forEach((url) => URL.revokeObjectURL(url));
+	state.chatImageObjectUrls = [];
+}
+
+function clearChatDraft() {
+	if (state.chatAttachmentPreview?.startsWith('blob:')) URL.revokeObjectURL(state.chatAttachmentPreview);
+	state.chatReplyingTo = null;
+	state.chatAttachmentFile = null;
+	state.chatAttachmentPreview = null;
+	state.chatShowTags = false;
+}
+
+async function loadPrivateChatImage(image) {
+	image.dataset.privateImageLoaded = 'true';
+	try {
+		const response = await fetch(image.dataset.privateImageUrl, {
+			headers: { Accept: 'image/*', Authorization: `Bearer ${state.token}` },
+		});
+		if (response.status === 401) {
+			clearSession();
+			throw new Error('Your session expired. Sign in again to view this image.');
+		}
+		if (!response.ok) throw new Error(`Private image request failed (${response.status}).`);
+
+		const objectUrl = URL.createObjectURL(await response.blob());
+		state.chatImageObjectUrls.push(objectUrl);
+		image.src = objectUrl;
+		image.dataset.imgUrl = objectUrl;
+		image.hidden = false;
+		image.previousElementSibling?.remove();
+	} catch (error) {
+		console.error('Unable to load private chat image.', error);
+		if (image.previousElementSibling) image.previousElementSibling.textContent = 'Private image could not be loaded.';
+	}
+}
+
+function loadPrivateChatImages(container) {
+	const images = $$('img[data-private-image-url]:not([data-private-image-loaded])', container);
+	if (!images.length) return;
+
+	if (!('IntersectionObserver' in window)) {
+		images.forEach((image) => loadPrivateChatImage(image));
+		return;
+	}
+
+	if (!state.chatImageObserver) {
+		state.chatImageObserver = new IntersectionObserver((entries, observer) => {
+			entries.forEach((entry) => {
+				if (entry.isIntersecting) {
+					observer.unobserve(entry.target);
+					loadPrivateChatImage(entry.target);
+				}
+			});
+		}, { root: container, rootMargin: '160px' });
+	}
+
+	images.forEach((image) => state.chatImageObserver.observe(image));
+}
+
 function renderChatBubble(msg) {
 	const isMine = Boolean(msg.is_me);
 	const isStaff = Boolean(msg.is_staff);
@@ -801,11 +893,19 @@ function renderChatBubble(msg) {
 
 	let imageHtml = '';
 	if (msg.image_url) {
-		imageHtml = `
-			<div class="chat-image-wrap">
-				<img src="${safe(msg.image_url)}" class="chat-bubble-image" data-action="view-image" data-img-url="${safe(msg.image_url)}" alt="Shared photo" loading="lazy">
-			</div>
-		`;
+		const isPrivateImage = msg.type === 'private' && String(msg.image_url).startsWith('/api/chat/messages/');
+		imageHtml = isPrivateImage
+			? `
+				<div class="chat-image-wrap">
+					<div class="chat-image-loading">Loading private image…</div>
+					<img class="chat-bubble-image" data-action="view-image" data-img-url="" data-private-image-url="${safe(msg.image_url)}" alt="Shared private photo" loading="lazy" hidden>
+				</div>
+			`
+			: `
+				<div class="chat-image-wrap">
+					<img src="${safe(msg.image_url)}" class="chat-bubble-image" data-action="view-image" data-img-url="${safe(msg.image_url)}" alt="Shared photo" loading="lazy">
+				</div>
+			`;
 	}
 
 	const textHtml = msg.message ? `<div class="chat-msg-text">${formatChatMentions(msg.message)}</div>` : '';
@@ -813,7 +913,7 @@ function renderChatBubble(msg) {
 	const actionsHtml = `
 		<div class="chat-msg-actions">
 			<button type="button" class="chat-action-icon" data-action="reply-chat-message" data-msg-id="${safe(msg.id)}" title="Reply">${icon('reply')}</button>
-			<button type="button" class="chat-action-icon" data-action="tag-chat-user" data-user="${safe(msg.user_name)}" title="Tag">${icon('at')}</button>
+			${state.chatType === 'group' ? `<button type="button" class="chat-action-icon" data-action="tag-chat-user" data-user="${safe(msg.user_name)}" title="Tag">${icon('at')}</button>` : ''}
 			${(isMine || state.profile?.is_admin) ? `<button type="button" class="chat-action-icon" data-action="delete-chat-message" data-msg-id="${safe(msg.id)}" title="Delete">${icon('trash')}</button>` : ''}
 		</div>
 	`;
@@ -825,7 +925,7 @@ function renderChatBubble(msg) {
 				${actionsHtml}
 				${!isMine ? `
 					<div class="chat-sender-header">
-						<span class="chat-sender-name" style="--chat-user-hue:${senderHue}" data-action="tag-chat-user" data-user="${safe(msg.user_name)}">${safe(msg.user_name)}</span>
+						<span class="chat-sender-name" style="--chat-user-hue:${senderHue}" ${state.chatType === 'group' ? `data-action="tag-chat-user" data-user="${safe(msg.user_name)}"` : ''}>${safe(msg.user_name)}</span>
 						${isStaff ? `<span class="chat-staff-badge">Staff</span>` : ''}
 					</div>` : ''}
 				${replyHtml}
@@ -849,6 +949,7 @@ function appendChatMessages(newMsgs) {
 			stream.insertAdjacentHTML('beforeend', renderChatBubble(msg));
 		}
 	});
+	loadPrivateChatImages(stream);
 	if (nearBottom) {
 		scrollChatToBottom(true);
 	}
@@ -894,10 +995,53 @@ function renderChatInputPreview() {
 	box.innerHTML = previewContent;
 }
 
+function renderPrivateChatInbox() {
+	const threads = state.chatThreads || [];
+	const threadRows = threads.map((thread) => `
+		<button type="button" class="chat-inbox-thread" data-action="open-private-thread" data-user-id="${safe(thread.user_id)}">
+			<span class="chat-inbox-avatar">${safe((thread.user_name || 'C').slice(0, 1).toUpperCase())}</span>
+			<span class="chat-inbox-copy">
+				<span class="chat-inbox-title">${safe(thread.user_name || 'Customer')}</span>
+				<span class="chat-inbox-meta">${safe(thread.user_email || '')} · ${safe(thread.updated_at || '')}</span>
+				<span class="chat-inbox-preview">${safe(thread.last_sender || 'Conversation')}: ${safe(thread.last_message || '')}</span>
+			</span>
+			<span class="chat-inbox-count">${safe(thread.total_messages || 0)} messages</span>
+		</button>
+	`).join('');
+
+	$('#page-content').innerHTML = `
+		${heading('Chat & Community', 'Private support inbox', 'Conversations are shared with authorized support staff.')}
+		<section class="chat-container chat-inbox-container">
+			<header class="chat-header">
+				<div>
+					<div class="chat-header-title">Customer conversations</div>
+					<div class="chat-header-sub">Select a customer to review and reply.</div>
+				</div>
+				<button type="button" class="chat-tab-btn" data-action="switch-chat-tab" data-tab="group">Community group</button>
+			</header>
+			<div class="chat-inbox-list">
+				${state.chatLoadError ? emptyPanel('Unable to load the support inbox. Please try again.') : threadRows || emptyPanel('No private conversations yet.')}
+			</div>
+		</section>
+	`;
+
+	renderIcons();
+	setNav();
+}
+
 function renderChat() {
 	const isGroup = (state.chatType || 'group') === 'group';
-	const title = isGroup ? 'DigiPowerX Community' : 'Private Consultation & Support';
-	const subtitle = isGroup ? '438+ active miners · Public community group' : 'Direct encrypted 1-on-1 thread with account manager';
+	if (!isGroup && state.profile?.is_admin && !state.chatTargetUser) {
+		renderPrivateChatInbox();
+		return;
+	}
+
+	const title = isGroup ? 'DigiPowerX Community' : 'Private Support Conversation';
+	const subtitle = isGroup
+		? '438+ active miners · Public community group'
+		: state.profile?.is_admin
+			? 'Shared with authorized support staff.'
+			: 'Private to you and authorized support staff.';
 	const otherMsg = !isGroup ? (state.chatMessages || []).find((m) => !m.is_me && m.user_avatar_url) : null;
 	const headerAvatarHtml = (!isGroup && otherMsg?.user_avatar_url)
 		? `<img src="${safe(otherMsg.user_avatar_url)}" alt="">`
@@ -906,7 +1050,7 @@ function renderChat() {
 	const messagesHtml = (state.chatMessages || []).map((msg) => renderChatBubble(msg)).join('');
 
 	let tagsBar = '';
-	if (state.chatShowTags) {
+	if (state.chatShowTags && isGroup) {
 		const tagList = state.chatMembersList.length ? state.chatMembersList : ['Admin', 'Support', 'Everyone'];
 		tagsBar = `
 			<div style="display:flex;gap:6px;overflow-x:auto;padding:8px 14px;background:#141a16;border-top:1px solid var(--line);flex-shrink:0;">
@@ -924,10 +1068,8 @@ function renderChat() {
 			<button type="button" class="chat-btn-tool" data-action="chat-pick-file" title="Attach picture">
 				${icon('paperclip')}
 			</button>
-			<button type="button" class="chat-btn-tool" data-action="chat-toggle-tags" title="Tag members">
-				${icon('at')}
-			</button>
-			<textarea id="chat-input-text" class="chat-input" rows="1" placeholder="Type a message... (Type @ to tag members)" required></textarea>
+			${isGroup ? `<button type="button" class="chat-btn-tool" data-action="chat-toggle-tags" title="Tag members">${icon('at')}</button>` : ''}
+			<textarea id="chat-input-text" class="chat-input" rows="1" placeholder="${isGroup ? 'Type a message... (Type @ to tag members)' : 'Write a private message to support...'}" required></textarea>
 			<button type="submit" class="chat-btn-send" title="Send message">
 				${icon('send')}
 			</button>
@@ -940,13 +1082,13 @@ function renderChat() {
 	`;
 
 	$('#page-content').innerHTML = `
-		${heading('Chat & Community', isGroup ? 'Group Chat' : 'Private Support Chat', isGroup ? 'Connect with everyone, share pictures, tag members, and quote replies.' : 'Dedicated private support channel with your account manager.')}
+		${heading('Chat & Community', isGroup ? 'Group Chat' : 'Private Support Chat', isGroup ? 'Connect with everyone, share pictures, tag members, and quote replies.' : 'Messages are private to you and authorized support staff.')}
 		<section class="chat-container">
 			<header class="chat-header">
 				<div class="chat-header-user">
 					<div class="chat-avatar-wrap">
 						<div class="chat-avatar">${headerAvatarHtml}</div>
-						<span class="chat-online-dot"></span>
+						${isGroup ? '<span class="chat-online-dot"></span>' : ''}
 					</div>
 					<div>
 						<div class="chat-header-title">
@@ -954,11 +1096,12 @@ function renderChat() {
 							${!isGroup ? `<span class="chat-staff-badge" style="background:#25D366;color:#101312;">Private</span>` : ''}
 						</div>
 						<div class="chat-header-sub">
-							<span>🟢</span>
+							<span>${isGroup ? '🟢' : icon('lock')}</span>
 							<span>${subtitle}</span>
 						</div>
 					</div>
 				</div>
+				${!isGroup && state.profile?.is_admin ? '<button type="button" class="chat-tab-btn" data-action="private-chat-inbox">Back to inbox</button>' : ''}
 				<div class="chat-tabs">
 					<button type="button" class="chat-tab-btn ${isGroup ? 'is-active' : ''}" data-action="switch-chat-tab" data-tab="group">Group for Everyone</button>
 					<button type="button" class="chat-tab-btn ${!isGroup ? 'is-active' : ''}" data-action="switch-chat-tab" data-tab="private">Private Chat</button>
@@ -966,8 +1109,8 @@ function renderChat() {
 			</header>
 
 			<div class="chat-stream" id="chat-stream">
-				<div class="chat-date-separator">Official DigiPowerX Group</div>
-				${messagesHtml || emptyPanel('No messages yet. Say hello and share an update!')}
+				<div class="chat-date-separator">${isGroup ? 'Official DigiPowerX Group' : 'Private support conversation'}</div>
+				${state.chatLoadError ? emptyPanel('Unable to load messages. Please try again.') : messagesHtml || emptyPanel('No messages yet. Say hello and share an update!')}
 			</div>
 
 			${inputBarHtml}
@@ -977,6 +1120,7 @@ function renderChat() {
 	renderIcons();
 	setNav();
 	renderChatInputPreview();
+	loadPrivateChatImages($('#chat-stream'));
 	setTimeout(() => scrollChatToBottom(false), 50);
 }
 
@@ -987,6 +1131,13 @@ async function pollChat() {
 		return;
 	}
 	try {
+		if (state.chatType === 'private' && state.profile?.is_admin && !state.chatTargetUser) {
+			const data = await api('admin/chat/private-threads');
+			state.chatThreads = data.threads || [];
+			renderPrivateChatInbox();
+			return;
+		}
+
 		const type = state.chatType || 'group';
 		const lastMsg = state.chatMessages && state.chatMessages.length ? state.chatMessages[state.chatMessages.length - 1] : null;
 		const afterId = lastMsg ? lastMsg.id : 0;
@@ -997,14 +1148,15 @@ async function pollChat() {
 			state.chatMessages.push(...data.messages);
 			appendChatMessages(data.messages);
 		}
-	} catch {
-		// Silent poll
+	} catch (error) {
+		console.error('Unable to refresh chat.', error);
 	}
 }
 
 function startChatPolling() {
 	clearInterval(state.chatPollTimer);
-	state.chatPollTimer = setInterval(pollChat, 2500);
+	const isInbox = state.chatType === 'private' && state.profile?.is_admin && !state.chatTargetUser;
+	state.chatPollTimer = setInterval(pollChat, isInbox ? 10000 : 2500);
 }
 
 async function sendChatMessage() {
@@ -1081,7 +1233,7 @@ function renderTeam() {
 function menuButton(iconName, label, action) { return `<button data-action="${action}"><span class="menu-icon">${icon(iconName)}</span><span>${safe(label)}</span><span class="menu-chevron">›</span></button>`; }
 function renderMe() {
 	const profile = state.profile;
-	const ownedCards = profile ? state.ownedProducts.filter((purchase) => purchase.status === 'active').map((purchase) => `<article class="panel"><div class="section-heading"><div><h2>${safe(purchase.product?.name || 'Product')}</h2><p>Active since ${safe(String(purchase.activated_at || '').slice(0, 10))}</p></div><span class="tag tag-good">Active</span></div><div class="metric-grid"><div class="metric-card"><span>Daily income</span><strong>${amount(purchase.daily_income)} UGX</strong></div><div class="metric-card"><span>Earned</span><strong>${amount(purchase.earned_amount)} UGX</strong></div><div class="metric-card"><span>Available to cash out</span><strong>${amount(purchase.available_to_cash_out)} UGX</strong></div></div><button class="primary-button" data-action="product-cashout" data-purchase-id="${safe(purchase.id)}">Cash out earnings</button></article>`).join('') : '';
+	const ownedCards = profile ? state.ownedProducts.filter((purchase) => purchase.status === 'active').map((purchase) => `<article class="panel"><div class="section-heading"><div><h2>${safe(purchase.product?.name || 'Product')}</h2><p>Active since ${safe(String(purchase.activated_at || '').slice(0, 10))}</p></div><span class="tag tag-good">Active</span></div><div class="metric-grid"><div class="metric-card"><span>Daily income</span><strong>${amount(purchase.daily_income)} UGX</strong></div><div class="metric-card"><span>Earned</span><strong>${amount(purchase.earned_amount)} UGX</strong></div><div class="metric-card"><span>Available to withdraw</span><strong>${amount(purchase.available_to_cash_out)} UGX</strong></div></div><button class="primary-button" data-action="product-cashout" data-purchase-id="${safe(purchase.id)}" data-available="${safe(purchase.available_to_cash_out)}">Withdraw funds</button></article>`).join('') : '';
 
 	const avatarHtml = profile?.avatar_url
 		? `<img src="${safe(profile.avatar_url)}" alt="Avatar">`
@@ -1120,8 +1272,8 @@ function renderMe() {
 		${profile ? `
 		<div style="display:flex;justify-content:space-between;align-items:center;background:linear-gradient(135deg,rgba(26,55,36,0.8),rgba(17,35,23,0.9));border:1px solid #25D36644;border-radius:8px;padding:12px 16px;margin:14px 0 16px 0;">
 			<div>
-				<strong style="color:#6ed4a7;font-size:13px;display:flex;align-items:center;gap:6px;">${icon('chat')} Private Consultation Chat</strong>
-				<p style="color:var(--muted);font-size:11px;margin:2px 0 0 0;">Encrypted 1-on-1 direct channel with your dedicated account manager.</p>
+				<strong style="color:#6ed4a7;font-size:13px;display:flex;align-items:center;gap:6px;">${icon('chat')} Private Support Chat</strong>
+				<p style="color:var(--muted);font-size:11px;margin:2px 0 0 0;">Private conversation visible to you and authorized support staff.</p>
 			</div>
 			<button class="primary-button" data-action="open-private-chat" style="padding:6px 14px;font-size:12px;background:#25D366;color:#101312;font-weight:700;">Open Chat 💬</button>
 		</div>` : ''}
@@ -1299,7 +1451,7 @@ function renderAdmin() {
 		const withdrawalRows = withdrawals.map((w) => `
 			<div class="admin-table-row">
 				<strong>${amount(w.amount)} UGX</strong>
-				<span>${safe(w.user?.email || w.user?.phone)}</span>
+				<span>${safe(w.user?.email || w.user?.phone)}<small>Send to: ${safe((w.payout_method || w.network || 'Payout').toUpperCase())} · ${safe(w.phone || w.address || '—')} · ${safe(w.account_name || '—')}</small></span>
 				<span>Net: ${amount(w.net_amount)} UGX (${safe(w.wallet)})</span>
 				<span>${safe(w.status)}</span>
 				<span>
@@ -1639,6 +1791,11 @@ function render() { updateIdentity(); if (state.page === 'products' || state.pag
 
 async function loadPage(page = state.page) {
 	closeModal();
+	if (state.page === 'chat' && page !== 'chat') clearChatDraft();
+	if (page === 'chat') {
+		clearChatImageObjectUrls();
+		state.chatLoadError = null;
+	}
 	state.page = page; setNav(); pageLoading();
 	if (page !== 'mining' && state.miningPollTimer) {
 		clearInterval(state.miningPollTimer);
@@ -1668,15 +1825,26 @@ async function loadPage(page = state.page) {
 		else if (page === 'vip') state.vip = await api('vip');
 		else if (page === 'chat') {
 			const type = state.chatType || 'group';
-			const params = new URLSearchParams({ type });
-			if (type === 'private' && state.chatTargetUser) params.set('target_user_id', state.chatTargetUser);
-			const [chatData, membersData] = await Promise.all([
-				api(`chat/messages?${params.toString()}`).catch(() => ({ messages: [] })),
-				api('chat/members').catch(() => ({ members: [] }))
-			]);
-			state.chatMessages = chatData.messages || [];
-			state.chatMembersList = membersData.members || [];
-			renderChat();
+			if (type === 'private' && state.profile?.is_admin && !state.chatTargetUser) {
+				const inbox = await api('admin/chat/private-threads');
+				state.chatThreads = inbox.threads || [];
+				state.chatMessages = [];
+				state.chatMembersList = [];
+			} else {
+				const params = new URLSearchParams({ type });
+				if (type === 'private' && state.chatTargetUser) params.set('target_user_id', state.chatTargetUser);
+				const [chatData, membersData] = await Promise.all([
+					api(`chat/messages?${params.toString()}`),
+					type === 'group'
+						? api('chat/members').catch((error) => {
+							console.error('Unable to load chat members.', error);
+							return { members: [] };
+						})
+						: Promise.resolve({ members: [] })
+				]);
+				state.chatMessages = chatData.messages || [];
+				state.chatMembersList = membersData.members || [];
+			}
 			startChatPolling();
 		}
 		else if (page === 'me' && state.token) state.ownedProducts = await api('products/owned');
@@ -1757,7 +1925,14 @@ async function loadPage(page = state.page) {
 			state.team = team;
 			state.teamMembers = members;
 		}
-	} catch (error) { toast(error.message); }
+	} catch (error) {
+		toast(error.message);
+		if (page === 'chat') {
+			state.chatLoadError = error.message;
+			state.chatMessages = [];
+			state.chatThreads = [];
+		}
+	}
 	render();
 }
 async function refreshMining() {
@@ -2117,7 +2292,21 @@ document.addEventListener('click', async (event) => {
 			showModal(`<p class="eyebrow">Product payment · ${amount(product?.cost_price)} UGX</p><h2 id="modal-title">Buy ${safe(product?.name || 'product')}</h2><p class="modal-intro">Choose MTN or Airtel. Your product starts earning after an administrator verifies your payment.</p><form class="form-stack" id="product-purchase-form" data-product-id="${safe(button.dataset.productId)}"><label class="form-field">Payment option<select name="payment_source" id="product-payment-source" required><option value="">Choose MTN or Airtel</option>${methodOptions}<option value="invest">Invest wallet</option><option value="commission">Commission wallet</option></select></label><label class="form-field payment-number-field" id="product-payment-number-field" hidden>Payment number<input id="product-payment-number" type="text" readonly placeholder="Choose MTN or Airtel above"></label><label class="form-field" id="product-transaction-field" hidden>Transaction ID<input name="transaction_id" id="product-transaction-id" maxlength="120" autocomplete="off"></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Submit purchase for approval</button></form>`, 'product-purchase');
 		}
 		else if (action === 'vip-purchase') showModal(`<p class="eyebrow">VIP qualification</p><h2 id="modal-title">Apply for ${safe(state.vip?.packages?.find((pkg) => String(pkg.id) === button.dataset.levelId)?.name || 'VIP')}</h2><p class="modal-intro">Your active product and qualified team are checked before payment. Wallet payments activate immediately; manual payments wait for admin review.</p><form class="form-stack" id="vip-purchase-form" data-level-id="${safe(button.dataset.levelId)}"><label class="form-field">Payment source<select name="payment_source"><option value="manual">Manual external payment</option><option value="invest">Invest wallet</option><option value="commission">Commission wallet</option></select></label><label class="form-field">Transaction ID (manual only)<input name="transaction_id" maxlength="120"></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Submit VIP application</button></form>`, 'vip-purchase');
-		else if (action === 'product-cashout') showModal(`<p class="eyebrow">Product earnings</p><h2 id="modal-title">Cash out earnings</h2><form class="form-stack" id="product-cashout-form" data-purchase-id="${safe(button.dataset.purchaseId)}"><label class="form-field">Payout provider<select name="payout_method"><option value="mtn">MTN Mobile Money</option><option value="airtel">Airtel Money</option></select></label><label class="form-field">Mobile Money phone number<input name="phone" type="tel" value="${safe(state.profile?.phone || '')}" placeholder="e.g. 0770000000" required></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Request cash-out</button></form>`, 'product-cashout');
+		else if (action === 'product-cashout') {
+			const options = await api('withdraw/options');
+			const available = Number(button.dataset.available || 0);
+			const minWithdrawal = Number(options.min || 5000);
+			const canWithdraw = available >= minWithdrawal;
+			const savedPayoutDetails = readProductPayoutDetails();
+			const savedProviderName = savedPayoutDetails?.payout_method === 'mtn' ? 'MTN Mobile Money' : 'Airtel Money';
+			const savedDetailsField = savedPayoutDetails
+				? `<label class="form-field">Saved payout details<select name="saved_payout_details" id="product-saved-payout-details"><option value="">Enter details manually</option><option value="saved">${safe(`${savedProviderName} · ${savedPayoutDetails.phone} · ${savedPayoutDetails.account_name}`)}</option></select></label>`
+				: '';
+			const availabilityMessage = canWithdraw
+				? `Available: ${amount(available)} UGX · Minimum: ${amount(minWithdrawal)} UGX · ${safe(options.fee_pct || '0')}% fee.`
+				: `At least ${amount(minWithdrawal)} UGX in product earnings is required to withdraw.`;
+			showModal(`<p class="eyebrow">Product earnings</p><h2 id="modal-title">Withdraw funds</h2><p class="modal-intro">Enter the amount you want to withdraw; it can be less than your available earnings. The administrator will send approved funds to the Mobile Money number below.</p><p class="form-note">${availabilityMessage}</p><form class="form-stack" id="product-cashout-form" data-purchase-id="${safe(button.dataset.purchaseId)}">${savedDetailsField}<label class="form-field">Amount to withdraw (UGX)<input name="amount" type="number" min="${safe(minWithdrawal)}" max="${safe(available)}" step="1" placeholder="Enter the amount you want to withdraw" required></label><label class="form-field">Payout provider<select name="payout_method" required><option value="">Choose MTN or Airtel</option><option value="mtn">MTN Mobile Money</option><option value="airtel">Airtel Money</option></select></label><label class="form-field">Mobile Money number where the administrator should send your money<input name="phone" type="tel" autocomplete="tel" placeholder="e.g. 0770000000 or +256..." required></label><label class="form-field">Account holder name on that number<input name="account_name" type="text" autocomplete="name" maxlength="80" placeholder="Enter the name registered to this number" required></label><label class="form-check"><input name="remember_payout_details" type="checkbox"><span>Remember provider, number and name on this device. The amount is never saved.</span></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit" ${canWithdraw ? '' : 'disabled'}>Request withdrawal</button></form>`, 'product-cashout');
+		}
 		else if (action === 'vip') await loadPage('vip');
 		else if (action === 'invite') await loadPage('team');
 		else if (['events', 'about', 'app'].includes(action)) await startAction(action);
@@ -2309,9 +2498,16 @@ document.addEventListener('click', async (event) => {
 			await loadWithdrawalsHistoryModal(1);
 		}
 		else if (action === 'open-client-chat') {
+			clearChatDraft();
 			state.chatType = 'private';
 			state.chatTargetUser = button.dataset.clientId;
 			state.page = 'chat';
+			await loadPage('chat');
+		}
+		else if (action === 'open-private-thread') {
+			clearChatDraft();
+			state.chatType = 'private';
+			state.chatTargetUser = button.dataset.userId;
 			await loadPage('chat');
 		}
 		else if (action === 'confirm-deposit') {
@@ -2460,11 +2656,19 @@ document.addEventListener('click', async (event) => {
 			}
 		}
 		else if (action === 'open-private-chat') {
+			clearChatDraft();
+			state.chatType = 'private';
+			state.chatTargetUser = null;
+			await loadPage('chat');
+		}
+		else if (action === 'private-chat-inbox') {
+			clearChatDraft();
 			state.chatType = 'private';
 			state.chatTargetUser = null;
 			await loadPage('chat');
 		}
 		else if (action === 'switch-chat-tab') {
+			clearChatDraft();
 			state.chatType = button.dataset.tab;
 			state.chatTargetUser = null;
 			await loadPage('chat');
@@ -2707,8 +2911,22 @@ document.addEventListener('submit', async (event) => {
 		const errorElement = $('[data-form-error]', form);
 		button.disabled = true;
 		try {
-			await api(`purchases/${form.dataset.purchaseId}/cash-out`, { method: 'POST', body: JSON.stringify({ payout_method: form.elements.payout_method?.value || 'mtn', phone: form.elements.phone?.value || state.profile?.phone || '' }) });
-			closeModal(); toast('Cash-out request submitted for admin approval.'); await loadPage('me');
+			const payoutDetails = {
+				payout_method: form.elements.payout_method.value,
+				phone: form.elements.phone.value,
+				account_name: form.elements.account_name.value,
+			};
+			await api(`purchases/${form.dataset.purchaseId}/cash-out`, { method: 'POST', body: JSON.stringify({ amount: form.elements.amount.value, ...payoutDetails }) });
+			let message = 'Withdrawal request submitted for admin approval.';
+			if (form.elements.remember_payout_details.checked) {
+				try {
+					localStorage.setItem(productPayoutStorageKey(), JSON.stringify(payoutDetails));
+				} catch (error) {
+					console.error('Unable to save product payout details on this device.', error);
+					message = 'Withdrawal request submitted, but payout details could not be saved on this device.';
+				}
+			}
+			closeModal(); toast(message); await loadPage('me');
 		} catch (error) { errorElement.textContent = error.message; } finally { button.disabled = false; }
 	}
 	else if (form.id === 'forex-convert-form') {
@@ -2773,6 +2991,14 @@ document.addEventListener('change', (event) => {
 		if (transactionField) transactionField.hidden = !isMobileMoney;
 		if (paymentNumberField) paymentNumberField.hidden = !isMobileMoney;
 		if (paymentNumber) paymentNumber.value = isMobileMoney ? option.dataset.number : '';
+	}
+	if (event.target.id === 'product-saved-payout-details' && event.target.value === 'saved') {
+		const savedPayoutDetails = readProductPayoutDetails();
+		const form = $('#product-cashout-form');
+		if (!savedPayoutDetails || !form) return;
+		form.elements.payout_method.value = savedPayoutDetails.payout_method;
+		form.elements.phone.value = savedPayoutDetails.phone;
+		form.elements.account_name.value = savedPayoutDetails.account_name;
 	}
 	if (event.target.id === 'forex-from-select' || event.target.id === 'forex-to-select') {
 		updateForexPreview();
