@@ -77,7 +77,7 @@ class WithdrawalFlowTest extends TestCase
         ]);
     }
 
-    public function test_withdrawal_rejects_amount_below_minimum_5000_ugx(): void
+    public function test_withdrawal_rejects_amount_below_minimum_five_usd(): void
     {
         $member = User::factory()->create([
             'is_active' => true,
@@ -90,7 +90,7 @@ class WithdrawalFlowTest extends TestCase
             'wallet' => 'invest',
             'payout_method' => 'mtn',
             'phone' => '0771234567',
-            'amount' => 4999,
+            'amount' => 4.99,
             'pin' => '123456',
         ])->assertUnprocessable()
             ->assertJsonValidationErrors('amount');

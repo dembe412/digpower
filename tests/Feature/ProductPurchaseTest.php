@@ -352,13 +352,13 @@ class ProductPurchaseTest extends TestCase
         $this->travelTo(Carbon::parse($purchase['activated_at'])->addDays(3));
 
         $this->postJson("/api/purchases/{$purchase['id']}/cash-out", [
-            'amount' => 4999,
+            'amount' => 4.99,
             'payout_method' => 'mtn',
             'phone' => '0771234567',
             'account_name' => 'Test Recipient',
         ])->assertUnprocessable()
             ->assertJsonValidationErrors('amount')
-            ->assertJsonPath('errors.amount.0', 'The minimum withdrawal amount is 5,000 UGX.');
+            ->assertJsonPath('errors.amount.0', 'The minimum withdrawal amount is 5.00 USD.');
 
         $this->assertDatabaseCount('withdrawals', 0);
         $this->assertSame('0.000000', $product->purchases()->first()->cashed_out_amount);

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Deposit;
+use App\Models\Purchase;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
@@ -54,11 +55,59 @@ class WalletService
         return (string) (Deposit::where('user_id', $user->id)->active()->sum('amount') ?: '0');
     }
 
+    /** Unclaimed daily earnings accrued across active equipment purchases. */
+    public function availableProductEarnings(User $user): string
+    {
+        $total = '0.000000';
+        foreach (Purchase::where('user_id', $user->id)->where('status', 'active')->get() as $purchase) {
+            $total = bcadd($total, $purchase->availableToCashOut(), 6);
+        }
+
+        return $total;
+    }
+
+    /** Unified commission total: commission_balance (referrals, VIP salary, Stake Rounds payouts) + unclaimed product earnings. */
+    public function totalCommission(User $user): string
+    {
+        $user->refresh();
+
+        return bcadd((string) $user->commission_balance, $this->availableProductEarnings($user), 6);
+    }
+
+    /** Moves up to $neededUsd of unclaimed active product earnings into commission_balance inside a transaction. */
+    public function pullProductEarningsToCommission(User $user, string $neededUsd): void
+    {
+        $remaining = bcadd($neededUsd, '0', 6);
+        if (bccomp($remaining, '0', 6) <= 0) {
+            return;
+        }
+
+        $purchases = Purchase::where('user_id', $user->id)
+            ->where('status', 'active')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($purchases as $purchase) {
+            if (bccomp($remaining, '0', 6) <= 0) {
+                break;
+            }
+            $avail = $purchase->availableToCashOut();
+            if (bccomp($avail, '0', 6) <= 0) {
+                continue;
+            }
+            $take = bccomp($avail, $remaining, 6) >= 0 ? $remaining : $avail;
+            $purchase->update(['cashed_out_amount' => bcadd((string) $purchase->cashed_out_amount, $take, 6)]);
+            $this->credit($user, 'commission', $take, 'product_earnings', $purchase, ['purchase_id' => $purchase->id]);
+            $remaining = bcsub($remaining, $take, 6);
+        }
+    }
+
     public function withdrawable(User $user, string $wallet): string
     {
         $user->refresh();
         if ($wallet === 'commission') {
-            return bcadd((string) $user->commission_balance, '0', 6);
+            return $this->totalCommission($user);
         }
         $free = bcsub((string) $user->invest_balance, $this->lockedPrincipal($user), 6);
 
@@ -67,7 +116,7 @@ class WalletService
 
     public function totalAssets(User $user): string
     {
-        return bcadd((string) $user->invest_balance, (string) $user->commission_balance, 6);
+        return bcadd((string) $user->invest_balance, $this->totalCommission($user), 6);
     }
 
     public function creditAndDebit(User $user, string $wallet, string $amount, string $creditType, string $debitType, ?Model $ref = null, array $meta = []): void

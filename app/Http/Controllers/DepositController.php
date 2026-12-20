@@ -4,12 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Models\Deposit;
 use App\Models\Setting;
+use App\Services\CurrencyService;
 use App\Services\DepositService;
 use Illuminate\Http\Request;
 
 class DepositController extends Controller
 {
-    public function options()
+    public function options(CurrencyService $currency)
     {
         $methods = Setting::get('payment_methods') ?: config('payments.methods', []);
         $nets = collect(config('platform.deposit.networks'))->filter()->keys()->values();
@@ -17,8 +18,9 @@ class DepositController extends Controller
         return response()->json([
             'methods' => array_values($methods),
             'networks' => $nets,
-            'min' => config('platform.deposit.min', 5000),
-            'currency' => config('platform.currency', 'UGX'),
+            'min' => config('platform.deposit.min', 5),
+            'currency' => CurrencyService::BASE,
+            'rates' => $currency->rates(),
         ]);
     }
 
@@ -28,20 +30,30 @@ class DepositController extends Controller
     }
 
     /** Declare intent / submit deposit payment proof (TLS flow supported). */
-    public function store(Request $r)
+    public function store(Request $r, CurrencyService $currency)
     {
         $methods = Setting::get('payment_methods') ?: config('payments.methods', []);
         $allowedMethods = array_keys($methods);
         $allowedNets = array_keys(config('platform.deposit.networks', []));
         $allKeys = array_unique(array_merge($allowedMethods, $allowedNets));
 
+        $r->validate([
+            'currency' => ['nullable', 'string', 'in:USD,EUR,UGX,usd,eur,ugx'],
+        ]);
+        $inputCurrency = $currency->normalize($r->input('currency', CurrencyService::BASE));
+        $minUsd = (string) config('platform.deposit.min', 5);
+        $minInInput = $currency->fromUsd($minUsd, $inputCurrency);
+
         $d = $r->validate([
             'payment_method' => ['nullable', 'string', 'in:'.implode(',', $allKeys)],
             'network' => ['nullable', 'string', 'in:'.implode(',', $allKeys)],
-            'amount' => ['required', 'numeric', 'min:'.config('platform.deposit.min', 1), 'max:100000000'],
+            'currency' => ['nullable', 'string', 'in:USD,EUR,UGX,usd,eur,ugx'],
+            'amount' => ['required', 'numeric', 'min:'.(float) $minInInput, 'max:1000000000'],
             'txid' => ['nullable', 'string', 'min:4', 'max:120', 'unique:deposits,txid'],
             'transaction_id' => ['nullable', 'string', 'min:4', 'max:120', 'unique:deposits,txid'],
             'payer_name' => ['nullable', 'string', 'max:80'],
+        ], [
+            'amount.min' => 'The minimum deposit amount is '.$currency->format($minInInput, $inputCurrency).'.',
         ]);
 
         $selectedKey = $d['payment_method'] ?? $d['network'] ?? ($allowedMethods[0] ?? 'mtn');
@@ -52,6 +64,9 @@ class DepositController extends Controller
 
         $txid = $d['transaction_id'] ?? $d['txid'] ?? null;
         $payerName = $d['payer_name'] ?? $r->user()->name ?? $r->user()->phone ?? 'Member';
+        $submittedAmount = bcadd((string) $d['amount'], '0', 6);
+        $usdAmount = $currency->toUsd($submittedAmount, $inputCurrency);
+        $rate = $currency->rateFor($inputCurrency);
 
         $dep = Deposit::create([
             'user_id' => $r->user()->id,
@@ -59,8 +74,11 @@ class DepositController extends Controller
             'payment_method' => $methodConfig['key'] ?? $selectedKey,
             'payment_number' => $methodConfig['number'] ?? $addr,
             'payer_name' => $payerName,
-            'currency' => $methodConfig['currency'] ?? 'USDT',
-            'amount' => $d['amount'],
+            'currency' => CurrencyService::BASE,
+            'amount' => $usdAmount,
+            'submitted_currency' => $inputCurrency,
+            'submitted_amount' => $submittedAmount,
+            'exchange_rate' => $rate,
             'address' => $addr,
             'txid' => $txid,
             'status' => 'pending',

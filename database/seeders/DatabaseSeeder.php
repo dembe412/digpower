@@ -16,29 +16,29 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        // Tier ranges in UGX. target_yield_pct is an indicative projection only.
+        // Tier ranges in USD (base currency). target_yield_pct is an indicative projection only.
         $tiers = [
             [0, 'No equipment', 0, 0, 0, null],
-            [1, 'Level 1', 20000, 50000, 25, 188],
-            [2, 'Level 2', 50000, 100000, 25, 188],
-            [3, 'Level 3', 100000, 250000, 26, 188],
-            [4, 'Level 4', 250000, 500000, 26, 188],
-            [5, 'Level 5', 500000, 1000000, 27, 188],
-            [6, 'Level 6', 1000000, 2500000, 27, 188],
-            [7, 'Level 7', 2500000, 5000000, 27, 188],
-            [8, 'Level 8', 5000000, 10000000, 27, 188],
+            [1, 'Level 1', 10, 25, 25, 188],
+            [2, 'Level 2', 25, 50, 25, 188],
+            [3, 'Level 3', 50, 100, 26, 188],
+            [4, 'Level 4', 100, 250, 26, 188],
+            [5, 'Level 5', 250, 500, 27, 188],
+            [6, 'Level 6', 500, 1000, 27, 188],
+            [7, 'Level 7', 1000, 2500, 27, 188],
+            [8, 'Level 8', 2500, 5000, 27, 188],
         ];
         foreach ($tiers as [$lvl, $name, $min, $max, $y, $win]) {
             VipLevel::updateOrCreate(['level' => $lvl], [
                 'name' => $name, 'min_deposit' => $min, 'max_deposit' => $max ?: null,
                 'target_yield_pct' => $y, 'window_days' => $win,
                 'rebate_rates' => config('platform.referral_rates'),
-                'price' => $lvl >= 1 && $lvl <= 3 ? [1 => 50000, 2 => 150000, 3 => 500000][$lvl] : 0,
-                'recharge_requirement' => $lvl >= 1 && $lvl <= 3 ? [1 => 20000, 2 => 100000, 3 => 300000][$lvl] : 0,
+                'price' => $lvl >= 1 && $lvl <= 3 ? [1 => 15, 2 => 45, 3 => 150][$lvl] : 0,
+                'recharge_requirement' => $lvl >= 1 && $lvl <= 3 ? [1 => 10, 2 => 30, 3 => 100][$lvl] : 0,
                 'required_level_1_members' => $lvl >= 1 && $lvl <= 3 ? $lvl : 0,
                 'required_level_2_members' => $lvl >= 1 && $lvl <= 3 ? max(0, $lvl - 1) : 0,
                 'required_level_3_members' => $lvl >= 1 && $lvl <= 3 ? max(0, $lvl - 2) : 0,
-                'monthly_salary' => $lvl >= 1 && $lvl <= 3 ? [1 => 15000, 2 => 45000, 3 => 150000][$lvl] : 0,
+                'monthly_salary' => $lvl >= 1 && $lvl <= 3 ? [1 => 5, 2 => 15, 3 => 50][$lvl] : 0,
                 'duration_days' => $lvl >= 1 && $lvl <= 3 ? 30 : 30,
                 'tagline' => $lvl >= 1 && $lvl <= 3 ? 'Earn monthly salary with a qualified product-owning team.' : null,
                 'sort_order' => $lvl,

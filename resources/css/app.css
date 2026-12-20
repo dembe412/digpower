@@ -641,3 +641,24 @@ img.withdraw-avatar {
 		justify-content: center;
 	}
 }
+
+/* Owned product card thumbnail */
+.owned-product-header {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-width: 0;
+}
+.owned-product-thumb {
+	width: 56px;
+	height: 56px;
+	flex: 0 0 56px;
+	padding: 6px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: #121714;
+	object-fit: contain;
+}
+:root[data-theme='light'] .owned-product-thumb {
+	background: #f3f6f4;
+}

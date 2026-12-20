@@ -25,7 +25,10 @@ class StakeService
     // ---------- Responsible-gaming profile
     public function profile(User $u): StakeProfile
     {
-        $p = StakeProfile::firstOrCreate(['user_id' => $u->id], ['daily_limit' => config('stake_rounds.default_daily_limit')]);
+        $settings = Setting::get('stake_settings', []);
+        $p = StakeProfile::firstOrCreate(['user_id' => $u->id], [
+            'daily_limit' => $settings['default_daily_limit'] ?? config('stake_rounds.default_daily_limit'),
+        ]);
         if ($p->pending_daily_limit !== null && $p->pending_limit_applies_at && $p->pending_limit_applies_at->isPast()) {
             $p->update(['daily_limit' => $p->pending_daily_limit, 'pending_daily_limit' => null, 'pending_limit_applies_at' => null]);
         }
@@ -91,7 +94,7 @@ class StakeService
         $minStake = (string) ($settings['min_stake'] ?? $cfg['min_stake']);
         $maxStake = (string) ($settings['max_stake'] ?? $cfg['max_stake']);
         if (bccomp($amount, $minStake, 6) < 0 || bccomp($amount, $maxStake, 6) > 0) {
-            $this->fail("Stake must be between {$minStake} and {$maxStake} USDT.", 'amount');
+            $this->fail("Stake must be between {$minStake} and {$maxStake} USD.", 'amount');
         }
 
         $p = $this->profile($u);
@@ -101,12 +104,13 @@ class StakeService
         if ($p->self_excluded_until && $p->self_excluded_until->isFuture()) {
             $this->fail('You have self-excluded until '.$p->self_excluded_until->toDateString().'.');
         }
-        if (bccomp(bcadd($this->stakedToday($u), $amount, 6), (string) $p->daily_limit, 6) > 0) {
-            $this->fail('This would exceed your daily stake limit of '.$p->daily_limit.' USDT.', 'amount');
-        }
 
         try {
             return DB::transaction(function () use ($u, $side, $amount) {
+                $lockedProfile = StakeProfile::where('user_id', $u->id)->lockForUpdate()->firstOrFail();
+                if (bccomp(bcadd($this->stakedToday($u), $amount, 6), (string) $lockedProfile->daily_limit, 6) > 0) {
+                    $this->fail('This would exceed your daily stake limit of '.$lockedProfile->daily_limit.' USD.', 'amount');
+                }
                 $round = StakeRound::where('status', 'open')->lockForUpdate()->first();
                 if (! $round || now() >= $round->starts_at) {
                     $this->fail('No round is open for staking right now. Try again in a moment.');

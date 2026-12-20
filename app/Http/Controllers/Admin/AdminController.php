@@ -17,6 +17,7 @@ use App\Models\VipLevel;
 use App\Models\VipPurchase;
 use App\Models\Withdrawal;
 use App\Models\YieldBatch;
+use App\Services\CurrencyService;
 use App\Services\DepositService;
 use App\Services\PriceService;
 use App\Services\ReferralService;
@@ -148,7 +149,10 @@ class AdminController extends Controller
         $d = $r->validate(['txid' => 'nullable|string|max:120']);
         abort_unless($withdrawal->status === 'approved', 422, 'Approve first.');
         $withdrawal->update(['status' => 'completed', 'txid' => $d['txid'] ?? null, 'reviewed_by' => $r->user()->id]);
-        UserNotification::create(['user_id' => $withdrawal->user_id, 'title' => 'Withdrawal sent', 'body' => "{$withdrawal->net_amount} UGX sent."]);
+        $sentLabel = $withdrawal->payout_currency && $withdrawal->payout_currency !== 'USD' && $withdrawal->payout_amount
+            ? "{$withdrawal->payout_amount} {$withdrawal->payout_currency} ({$withdrawal->net_amount} USD)"
+            : "{$withdrawal->net_amount} USD";
+        UserNotification::create(['user_id' => $withdrawal->user_id, 'title' => 'Withdrawal sent', 'body' => "{$sentLabel} sent."]);
         AuditLog::record($r->user()->id, 'withdrawal.completed', $withdrawal);
 
         return response()->json($withdrawal);
@@ -704,6 +708,36 @@ class AdminController extends Controller
         AuditLog::record($r->user()->id, 'payment_methods.updated', null, $d);
 
         return response()->json(['message' => 'Payment receiving numbers updated successfully.', 'methods' => $current]);
+    }
+
+    public function currencyRates(Request $r, CurrencyService $currency)
+    {
+        abort_unless($r->user()->canAccessTransactions(), 403, 'Customer managers do not have access to currency conversion settings.');
+
+        return response()->json($currency->publicPayload());
+    }
+
+    public function saveCurrencyRates(Request $r, CurrencyService $currency)
+    {
+        abort_if($r->user()->isSuperAdmin(), 403, 'Super administrators have overarching oversight and cannot edit currency conversion rates.');
+        abort_unless($r->user()->isOperationsAdmin(), 403, 'Only operational administrators can edit currency conversion rates.');
+
+        $d = $r->validate([
+            'EUR' => ['required', 'numeric', 'gt:0', 'max:100000000'],
+            'UGX' => ['required', 'numeric', 'gt:0', 'max:100000000'],
+        ]);
+
+        $rates = $currency->saveRates([
+            'EUR' => $d['EUR'],
+            'UGX' => $d['UGX'],
+        ]);
+        AuditLog::record($r->user()->id, 'currency_rates.updated', null, $rates);
+
+        return response()->json([
+            'message' => 'Currency conversion rates updated successfully.',
+            'base' => CurrencyService::BASE,
+            'rates' => $rates,
+        ]);
     }
 
     public function saveSettings(Request $r)

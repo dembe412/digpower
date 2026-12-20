@@ -8,6 +8,7 @@ use App\Modules\StakeRounds\Models\Stake;
 use App\Modules\StakeRounds\Models\StakeRound;
 use App\Modules\StakeRounds\Services\RoundEngine;
 use App\Modules\StakeRounds\Services\StakeService;
+use App\Services\CurrencyService;
 use Illuminate\Http\Request;
 
 class StakeController extends Controller
@@ -21,10 +22,16 @@ class StakeController extends Controller
         return response()->json($this->svc->state($r->user()));
     }
 
-    public function enter(Request $r)
+    public function enter(Request $r, CurrencyService $currency)
     {
-        $d = $r->validate(['side' => 'required|in:usd,ugx', 'amount' => 'required|numeric|min:0.000001']);
-        $stake = $this->svc->enter($r->user(), $d['side'], (string) $d['amount']);
+        $d = $r->validate([
+            'side' => 'required|in:usd,ugx',
+            'currency' => 'nullable|string|in:USD,EUR,UGX,usd,eur,ugx',
+            'amount' => 'required|numeric|min:0.000001',
+        ]);
+        $inputCurrency = $currency->normalize($d['currency'] ?? CurrencyService::BASE);
+        $usdAmount = $currency->toUsd((string) $d['amount'], $inputCurrency);
+        $stake = $this->svc->enter($r->user(), $d['side'], $usdAmount);
 
         return response()->json(['stake' => $stake->only('id', 'side', 'amount', 'status')], 201);
     }
@@ -76,11 +83,16 @@ class StakeController extends Controller
         return response()->json(['message' => 'Confirmed']);
     }
 
-    public function setLimit(Request $r)
+    public function setLimit(Request $r, CurrencyService $currency)
     {
-        $d = $r->validate(['daily_limit' => 'required|numeric|min:1|max:100000']);
+        $d = $r->validate([
+            'daily_limit' => 'required|numeric|min:0.01|max:1000000000',
+            'currency' => 'nullable|string|in:USD,EUR,UGX,usd,eur,ugx',
+        ]);
+        $inputCurrency = $currency->normalize($d['currency'] ?? CurrencyService::BASE);
+        $usdLimit = $currency->toUsd((string) $d['daily_limit'], $inputCurrency);
 
-        return response()->json($this->svc->setDailyLimit($r->user(), (string) $d['daily_limit']));
+        return response()->json($this->svc->setDailyLimit($r->user(), $usdLimit));
     }
 
     public function selfExclude(Request $r)

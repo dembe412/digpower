@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AuditLog;
 use App\Models\User;
 use App\Services\TotpService;
+use App\Services\WalletService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
@@ -19,6 +20,7 @@ class AuthController extends Controller
             'phone' => ['nullable', 'string', 'max:20', 'required_without:email', 'unique:users,phone'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
             'invite_code' => [config('platform.invite_code_required') ? 'required' : 'nullable', 'string', 'exists:users,invite_code'],
+            'display_currency' => ['nullable', 'string', 'in:USD,EUR,UGX,usd,eur,ugx'],
             'accept_terms' => ['accepted'],
             'accept_risk' => ['accepted'], // user acknowledges returns are not guaranteed
         ]);
@@ -34,6 +36,7 @@ class AuthController extends Controller
             'invite_code' => $this->uniqueCode(),
             'terms_accepted_at' => now(),
             'locale' => $r->input('locale', 'en'),
+            'display_currency' => ! empty($data['display_currency']) ? strtoupper($data['display_currency']) : null,
         ]);
         AuditLog::record($user->id, 'auth.register', $user);
 
@@ -42,7 +45,12 @@ class AuthController extends Controller
 
     public function login(Request $r)
     {
-        $r->validate(['identifier' => 'required|string', 'password' => 'required|string', 'totp_code' => 'nullable|string']);
+        $r->validate([
+            'identifier' => 'required|string',
+            'password' => 'required|string',
+            'totp_code' => 'nullable|string',
+            'display_currency' => 'nullable|string|in:USD,EUR,UGX,usd,eur,ugx',
+        ]);
 
         $identifier = trim($r->identifier);
         $user = User::where('email', $identifier)
@@ -59,7 +67,11 @@ class AuthController extends Controller
             throw ValidationException::withMessages(['totp_code' => 'Authenticator code required or invalid.']);
         }
 
-        $user->update(['last_login_ip' => $r->ip()]);
+        $updates = ['last_login_ip' => $r->ip()];
+        if ($user->display_currency === null && $r->filled('display_currency')) {
+            $updates['display_currency'] = strtoupper((string) $r->input('display_currency'));
+        }
+        $user->update($updates);
         AuditLog::record($user->id, 'auth.login', $user);
 
         return response()->json(['token' => $user->createToken('app')->plainTextToken, 'user' => $this->profile($user)]);
@@ -109,6 +121,10 @@ class AuthController extends Controller
 
     private function profile(User $u): array
     {
+        $wallet = app(WalletService::class);
+        $productEarnings = $wallet->availableProductEarnings($u);
+        $totalCommission = bcadd((string) $u->commission_balance, $productEarnings, 6);
+
         return [
             'id' => $u->id,
             'avatar_url' => $u->avatar_url,
@@ -118,6 +134,7 @@ class AuthController extends Controller
             'has_pin' => (bool) $u->pin_hash,
             'totp_enabled' => $u->totp_enabled,
             'locale' => $u->locale,
+            'display_currency' => $u->display_currency,
             'is_admin' => $u->is_admin,
             'is_super_admin' => $u->is_super_admin,
             'admin_role' => $u->effectiveAdminRole(),
@@ -126,6 +143,8 @@ class AuthController extends Controller
             'can_manage_admins' => $u->isSuperAdmin(),
             'invest_balance' => (string) $u->invest_balance,
             'commission_balance' => (string) $u->commission_balance,
+            'product_earnings' => $productEarnings,
+            'total_commission' => $totalCommission,
             'usd_balance' => (string) ($u->usd_balance ?? 0),
             'eur_balance' => (string) ($u->eur_balance ?? 0),
         ];

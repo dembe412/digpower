@@ -51,7 +51,7 @@ class YieldService
                     'user_id' => $uid, 'yield_batch_id' => $batch->id, 'hashrate' => $h,
                     'amount' => $amount, 'status' => 'to_claim', 'expires_at' => $expires,
                 ]);
-                UserNotification::create(['user_id' => $uid, 'title' => 'Earnings available', 'body' => "{$amount} UGX is ready to claim."]);
+                UserNotification::create(['user_id' => $uid, 'title' => 'Earnings available', 'body' => "{$amount} USD is ready to claim."]);
                 $paid = bcadd($paid, $amount, 6);
             }
 

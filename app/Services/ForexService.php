@@ -2,58 +2,49 @@
 
 namespace App\Services;
 
-use App\Models\Setting;
 use App\Models\Transaction;
 use App\Models\User;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
 class ForexService
 {
-    /** Standard fallback rates if external API is unreachable */
-    public const DEFAULT_RATES = [
-        'USD_UGX' => 3750.0,
-        'EUR_UGX' => 4050.0,
-        'EUR_USD' => 1.08,
-    ];
+    public function __construct(private CurrencyService $currency) {}
 
     public function rates(): array
     {
-        return Cache::remember('forex_rates', 300, function () {
-            $overrides = Setting::get('forex_rates', []);
-            $live = $this->fetchLive();
+        $adminRates = $this->currency->rates();
+        $usdToUgx = (float) $adminRates['UGX'];
+        $usdToEur = max(0.000001, (float) $adminRates['EUR']);
+        $eurToUsd = 1 / $usdToEur;
+        $eurToUgx = $eurToUsd * $usdToUgx;
 
-            $usdToUgx = (float) ($overrides['USD_UGX'] ?? $live['USD_UGX'] ?? self::DEFAULT_RATES['USD_UGX']);
-            $eurToUgx = (float) ($overrides['EUR_UGX'] ?? $live['EUR_UGX'] ?? self::DEFAULT_RATES['EUR_UGX']);
-            $eurToUsd = (float) ($overrides['EUR_USD'] ?? ($usdToUgx > 0 ? $eurToUgx / $usdToUgx : self::DEFAULT_RATES['EUR_USD']));
-
-            return [
-                'USD_UGX' => round($usdToUgx, 2),
-                'EUR_UGX' => round($eurToUgx, 2),
-                'EUR_USD' => round($eurToUsd, 4),
-                'UGX_USD' => round(1 / max(1, $usdToUgx), 6),
-                'UGX_EUR' => round(1 / max(1, $eurToUgx), 6),
-                'rates' => [
-                    'USD' => [
-                        'currency' => 'USD',
-                        'symbol' => '$',
-                        'rate' => round($usdToUgx, 2),
-                        'formatted' => '1 USD ≈ '.number_format($usdToUgx, 0).' UGX',
-                        'change_pct' => 0.25,
-                    ],
-                    'EUR' => [
-                        'currency' => 'EUR',
-                        'symbol' => '€',
-                        'rate' => round($eurToUgx, 2),
-                        'formatted' => '1 EUR ≈ '.number_format($eurToUgx, 0).' UGX',
-                        'change_pct' => 0.18,
-                    ],
+        return [
+            'USD_UGX' => round($usdToUgx, 2),
+            'USD_EUR' => round($usdToEur, 6),
+            'EUR_UGX' => round($eurToUgx, 2),
+            'EUR_USD' => round($eurToUsd, 4),
+            'UGX_USD' => round(1 / max(1, $usdToUgx), 6),
+            'UGX_EUR' => round(1 / max(1, $eurToUgx), 6),
+            'rates' => [
+                'USD' => [
+                    'currency' => 'USD',
+                    'symbol' => '$',
+                    'rate' => round($usdToUgx, 2),
+                    'formatted' => '1 USD = '.number_format($usdToUgx, 0).' UGX',
+                    'change_pct' => 0.0,
                 ],
-                'updated_at' => now()->toIso8601String(),
-            ];
-        });
+                'EUR' => [
+                    'currency' => 'EUR',
+                    'symbol' => '€',
+                    'rate' => round($eurToUgx, 2),
+                    'per_usd' => round($usdToEur, 6),
+                    'formatted' => '1 USD = '.rtrim(rtrim(number_format($usdToEur, 4, '.', ''), '0'), '.').' EUR',
+                    'change_pct' => 0.0,
+                ],
+            ],
+            'updated_at' => now()->toIso8601String(),
+        ];
     }
 
     public function rate(string $from, string $to): float
@@ -83,7 +74,7 @@ class ForexService
             return (float) $rates['EUR_USD'];
         }
         if ($from === 'USD' && $to === 'EUR') {
-            return round(1 / max(0.0001, (float) $rates['EUR_USD']), 4);
+            return (float) $rates['USD_EUR'];
         }
 
         throw new RuntimeException("Unsupported conversion from {$from} to {$to}");
@@ -159,30 +150,5 @@ class ForexService
                 ],
             ];
         });
-    }
-
-    private function fetchLive(): array
-    {
-        try {
-            $resp = Http::withoutVerifying()->timeout(3)->get('https://open.er-api.com/v6/latest/USD');
-            if ($resp->ok()) {
-                $rates = $resp->json('rates');
-                if (isset($rates['UGX'], $rates['EUR'])) {
-                    $usdToUgx = (float) $rates['UGX'];
-                    $eurToUsd = 1 / max(0.0001, (float) $rates['EUR']);
-                    $eurToUgx = $eurToUsd * $usdToUgx;
-
-                    return [
-                        'USD_UGX' => $usdToUgx,
-                        'EUR_UGX' => $eurToUgx,
-                        'EUR_USD' => $eurToUsd,
-                    ];
-                }
-            }
-        } catch (\Throwable) {
-            // Fallback handled
-        }
-
-        return self::DEFAULT_RATES;
     }
 }

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
 use App\Models\Withdrawal;
+use App\Services\CurrencyService;
 use App\Services\WalletService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -14,17 +15,19 @@ class WithdrawController extends Controller
 {
     use Concerns;
 
-    public function options(Request $r, WalletService $wallet)
+    public function options(Request $r, WalletService $wallet, CurrencyService $currency)
     {
         $u = $r->user();
 
         return response()->json([
-            'min' => config('platform.withdrawal.min', 5000),
-            'currency' => config('platform.currency', 'UGX'),
+            'min' => config('platform.withdrawal.min', 5),
+            'currency' => CurrencyService::BASE,
+            'rates' => $currency->rates(),
             'fee_pct' => config('platform.withdrawal.fee_pct'),
             'providers' => [
                 ['key' => 'mtn', 'name' => 'MTN Mobile Money'],
                 ['key' => 'airtel', 'name' => 'Airtel Money'],
+                ['key' => 'trc20', 'name' => 'USDT (TRC20)'],
             ],
             'phone' => $u->phone,
             'networks' => config('platform.withdrawal.networks'),
@@ -38,26 +41,33 @@ class WithdrawController extends Controller
         return Withdrawal::where('user_id', $r->user()->id)->latest()->paginate(20);
     }
 
-    public function store(Request $r, WalletService $wallet)
+    public function store(Request $r, WalletService $wallet, CurrencyService $currency)
     {
-        $minWithdrawal = config('platform.withdrawal.min', 5000);
+        $r->validate([
+            'currency' => ['nullable', 'string', 'in:USD,EUR,UGX,usd,eur,ugx'],
+        ]);
+        $inputCurrency = $currency->normalize($r->input('currency', CurrencyService::BASE));
+        $minUsd = (string) config('platform.withdrawal.min', 5);
+        $minInInput = $currency->fromUsd($minUsd, $inputCurrency);
+
         $d = $r->validate([
             'wallet' => 'required|in:invest,commission',
-            'amount' => ['required', 'numeric', 'min:'.$minWithdrawal],
+            'currency' => ['nullable', 'string', 'in:USD,EUR,UGX,usd,eur,ugx'],
+            'amount' => ['required', 'numeric', 'min:'.(float) $minInInput],
             'payout_method' => ['nullable', 'string', 'max:32'],
             'phone' => ['nullable', 'string', 'max:30'],
             'account_name' => ['nullable', 'string', 'max:80'],
             'network' => ['nullable', 'string', 'max:32'],
             'address' => ['nullable', 'string', 'max:120'],
         ], [
-            'amount.min' => 'The minimum withdrawal amount is '.number_format((float) $minWithdrawal).' UGX.',
+            'amount.min' => 'The minimum withdrawal amount is '.$currency->format($minInInput, $inputCurrency).'.',
         ]);
         $u = $r->user();
         $this->requireSecurity($r, $u);
 
         $phone = $d['phone'] ?? $u->phone;
         if (! $phone && empty($d['address'])) {
-            throw ValidationException::withMessages(['phone' => ['Please enter a Mobile Money phone number for payout.']]);
+            throw ValidationException::withMessages(['phone' => ['Please enter a Mobile Money phone number or wallet address for payout.']]);
         }
 
         $payoutMethod = $d['payout_method'] ?? 'mobile_money';
@@ -65,14 +75,23 @@ class WithdrawController extends Controller
         $network = $d['network'] ?? $payoutMethod;
         $address = $d['address'] ?? $phone;
 
-        $amount = bcadd((string) $d['amount'], '0', 6);
+        $submittedAmount = bcadd((string) $d['amount'], '0', 6);
+        $amount = $currency->toUsd($submittedAmount, $inputCurrency);
+        $rate = $currency->rateFor($inputCurrency);
         $fee = bcdiv(bcmul($amount, (string) config('platform.withdrawal.fee_pct'), 8), '100', 6);
         $net = bcsub($amount, $fee, 6);
+        $payoutAmount = $currency->fromUsd($net, $inputCurrency);
 
         try {
-            $w = DB::transaction(function () use ($u, $wallet, $d, $amount, $fee, $net, $phone, $payoutMethod, $accountName, $network, $address) {
+            $w = DB::transaction(function () use ($u, $wallet, $d, $amount, $fee, $net, $phone, $payoutMethod, $accountName, $network, $address, $inputCurrency, $payoutAmount, $rate) {
                 if (bccomp($wallet->withdrawable($u, $d['wallet']), $amount, 6) < 0) {
                     throw new RuntimeException('Amount exceeds your withdrawable balance (deposits are locked during the plan window).');
+                }
+                if ($d['wallet'] === 'commission') {
+                    $shortfall = bcsub($amount, (string) $u->fresh()->commission_balance, 6);
+                    if (bccomp($shortfall, '0', 6) > 0) {
+                        $wallet->pullProductEarningsToCommission($u, $shortfall);
+                    }
                 }
                 $w = Withdrawal::create([
                     'user_id' => $u->id,
@@ -85,6 +104,9 @@ class WithdrawController extends Controller
                     'amount' => $amount,
                     'fee' => $fee,
                     'net_amount' => $net,
+                    'payout_currency' => $inputCurrency,
+                    'payout_amount' => $payoutAmount,
+                    'exchange_rate' => $rate,
                     'status' => 'pending',
                 ]);
                 $wallet->debit($u, $d['wallet'], $amount, 'withdrawal', $w);

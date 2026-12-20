@@ -5,6 +5,7 @@ use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ChatController;
 use App\Http\Controllers\ContentController;
+use App\Http\Controllers\CurrencyController;
 use App\Http\Controllers\DepositController;
 use App\Http\Controllers\ForexController;
 use App\Http\Controllers\HomeController;
@@ -32,6 +33,7 @@ Route::get('vip', [VipController::class, 'index']);
 Route::get('products', [ProductController::class, 'index']);
 Route::get('home-public', [HomeController::class, 'index']);
 Route::get('prices', [HomeController::class, 'prices'])->middleware('throttle:60,1');
+Route::get('currencies', [CurrencyController::class, 'index'])->middleware('throttle:60,1');
 Route::get('forex/rates', [ForexController::class, 'rates'])->middleware('throttle:60,1');
 Route::get('chat/messages', [ChatController::class, 'messages']);
 Route::get('chat/members', [ChatController::class, 'members']);
@@ -82,6 +84,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::post('account/avatar', [AccountController::class, 'updateAvatar']);
     Route::delete('account/avatar', [AccountController::class, 'deleteAvatar']);
     Route::patch('account/preferences', [AccountController::class, 'preferences']);
+    Route::put('account/currency', [CurrencyController::class, 'choose']);
     Route::get('notifications', [AccountController::class, 'notifications']);
     Route::post('notifications/read', [AccountController::class, 'markNotificationsRead']);
 
@@ -134,6 +137,8 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'admin'])->group(f
     Route::delete('faqs/{faq}', [AdminController::class, 'deleteFaq']);
     Route::get('payment-methods', [AdminController::class, 'paymentMethods']);
     Route::put('payment-methods', [AdminController::class, 'savePaymentMethods']);
+    Route::get('currency-rates', [AdminController::class, 'currencyRates']);
+    Route::put('currency-rates', [AdminController::class, 'saveCurrencyRates']);
     Route::put('settings', [AdminController::class, 'saveSettings']);
     Route::put('vip-levels/{level}', [AdminController::class, 'saveVipLevel']);
 

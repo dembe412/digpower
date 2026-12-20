@@ -2,23 +2,28 @@
 
 return [
     'name' => env('PLATFORM_NAME', 'DigiPowerX'),
-    'currency' => env('PLATFORM_CURRENCY', 'UGX'),
+    'currency' => env('PLATFORM_CURRENCY', 'USD'),
+    'currency_rates' => [
+        'USD' => '1',
+        'EUR' => env('CURRENCY_RATE_EUR', '0.92'),
+        'UGX' => env('CURRENCY_RATE_UGX', '3750'),
+    ],
     'frontend_url' => env('FRONTEND_URL', env('APP_URL', 'http://127.0.0.1:8000')),
 
-    // Hashrate credited per 1 UGX of active deposit (display + pro-rata weight for yield distribution).
+    // Hashrate credited per 1 USD of active deposit (display + pro-rata weight for yield distribution).
     'hashrate_per_usd' => (float) env('HASHRATE_PER_USD', 0.5),
 
     // Earnings records must be claimed within this many days or they expire.
     'claim_window_days' => (int) env('CLAIM_WINDOW_DAYS', 7),
 
     'withdrawal' => [
-        'min' => env('WITHDRAW_MIN', '5000'),
+        'min' => env('WITHDRAW_MIN', '5'),
         'fee_pct' => env('WITHDRAW_FEE_PCT', '7'),
         'networks' => ['TRC20', 'ERC20', 'BEP20'],
     ],
 
     'deposit' => [
-        'min' => env('DEPOSIT_MIN', '5000'),
+        'min' => env('DEPOSIT_MIN', '5'),
         'networks' => [
             'TRC20' => env('DEPOSIT_ADDR_TRC20'),
             'ERC20' => env('DEPOSIT_ADDR_ERC20'),

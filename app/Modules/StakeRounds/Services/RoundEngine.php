@@ -160,14 +160,19 @@ class RoundEngine
         }
 
         $remaining = bcsub((string) $round->cap_total, (string) $round->paid_total, 6);
-        $trim = bccomp($sum, $remaining, 6) > 0; // batch would breach the cap: pay everyone proportionally
+        if (bccomp($remaining, '0', 6) <= 0) {
+            Stake::whereIn('id', $stakes->pluck('id'))->update(['status' => 'lost', 'payout' => 0]);
+
+            return true;
+        }
+        $trim = bccomp($sum, $remaining, 6) > 0 && bccomp($sum, '0', 6) > 0; // batch would breach the cap: pay everyone proportionally
         $paid = '0';
 
         foreach ($stakes as $s) {
             $pay = $trim ? bcdiv(bcmul($gross[$s->id], $remaining, 12), $sum, 6) : $gross[$s->id];
             $s->update(['status' => 'cashed', 'payout' => $pay, 'cashout_multiplier_ppm' => $m[$s->side], 'cashed_at' => now()]);
             if (bccomp($pay, '0', 6) > 0) {
-                $this->wallet->credit($s->user, config('stake_rounds.wallet'), $pay, 'stake_payout', $s, ['round' => $round->id, 'tick' => $tick]);
+                $this->wallet->credit($s->user, 'commission', $pay, 'stake_payout', $s, ['round' => $round->id, 'tick' => $tick]);
             }
             $paid = bcadd($paid, $pay, 6);
         }

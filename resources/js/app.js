@@ -82,13 +82,71 @@ const state = {
 	chatAttachmentPreview: null,
 	chatMembersList: [],
 	chatShowTags: false,
+	selectedCurrency: ['USD', 'EUR', 'UGX'].includes(localStorage.getItem('dpx-currency')) ? localStorage.getItem('dpx-currency') : null,
+	currencyRates: { USD: 1, EUR: 0.92, UGX: 3750 },
+	pendingCurrencyAction: null,
 };
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const safe = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const icon = (name) => icons[name] || '';
 const amount = (value, digits = 2) => { const number = Number(value); return Number.isFinite(number) ? number.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }) : '—'; };
-const maskedAmount = (value) => state.hiddenBalance ? '••••••' : amount(value);
+const SUPPORTED_CURRENCIES = ['USD', 'EUR', 'UGX'];
+const CURRENCY_META = {
+	USD: { code: 'USD', symbol: '$', name: 'US Dollar' },
+	EUR: { code: 'EUR', symbol: '€', name: 'Euro' },
+	UGX: { code: 'UGX', symbol: 'UGX', name: 'Ugandan Shilling' },
+};
+const hasChosenCurrency = () => Boolean(
+	(state.selectedCurrency && SUPPORTED_CURRENCIES.includes(state.selectedCurrency))
+	|| (state.profile?.display_currency && SUPPORTED_CURRENCIES.includes(state.profile.display_currency))
+);
+const activeCurrency = () => {
+	const code = state.selectedCurrency || state.profile?.display_currency || 'USD';
+	return SUPPORTED_CURRENCIES.includes(code) ? code : 'USD';
+};
+const rateFor = (code = activeCurrency()) => {
+	const c = String(code || 'USD').toUpperCase();
+	if (c === 'USD') return 1;
+	const r = Number(state.currencyRates?.[c]);
+	return Number.isFinite(r) && r > 0 ? r : (c === 'EUR' ? 0.92 : 3750);
+};
+const fromUsd = (usdValue, code = activeCurrency()) => {
+	const n = Number(usdValue);
+	return Number.isFinite(n) ? n * rateFor(code) : NaN;
+};
+const money = (usdValue, code = activeCurrency(), customDigits = null) => {
+	const c = SUPPORTED_CURRENCIES.includes(code) ? code : 'USD';
+	const converted = fromUsd(usdValue, c);
+	if (!Number.isFinite(converted)) return '—';
+	const digits = customDigits !== null ? customDigits : (c === 'UGX' ? (Math.abs(converted) > 0 && Math.abs(converted) < 10 ? 2 : 0) : 2);
+	const formatted = converted.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+	if (c === 'USD') return `$${formatted} USD`;
+	if (c === 'EUR') return `€${formatted} EUR`;
+	return `${formatted} UGX`;
+};
+const moneyInput = (usdValue, code = activeCurrency(), roundMode = 'ceil') => {
+	const c = SUPPORTED_CURRENCIES.includes(code) ? code : 'USD';
+	const converted = fromUsd(usdValue, c);
+	if (!Number.isFinite(converted)) return '0';
+	if (c === 'UGX') return String(roundMode === 'floor' ? Math.floor(converted) : Math.ceil(converted));
+	return (roundMode === 'floor' ? Math.floor(converted * 100) / 100 : Math.ceil(converted * 100) / 100).toFixed(2);
+};
+const maskedAmount = (value) => state.hiddenBalance ? '••••••' : money(value);
+function updateCurrencyBadge() {
+	const el = $('#top-currency-label');
+	if (!el) return;
+	const c = activeCurrency();
+	const meta = CURRENCY_META[c] || CURRENCY_META.USD;
+	el.textContent = c === 'UGX' ? 'UGX ▾' : `${meta.symbol} ${c} ▾`;
+}
+function syncCurrencyRates(payload) {
+	const rates = payload?.rates || payload;
+	if (!rates) return;
+	if (Number(rates.EUR) > 0) state.currencyRates.EUR = Number(rates.EUR);
+	if (Number(rates.UGX) > 0) state.currencyRates.UGX = Number(rates.UGX);
+	updateCurrencyBadge();
+}
 function productPayoutStorageKey() {
 	if (!state.profile?.id) throw new Error('Please sign in again before saving payout details.');
 	return `dpx-product-payout-details-${state.profile.id}`;
@@ -132,7 +190,7 @@ async function copyToClipboard(text) {
 			await navigator.clipboard.writeText(text);
 			return true;
 		}
-	} catch {}
+	} catch { }
 	try {
 		const area = document.createElement('textarea');
 		area.value = text;
@@ -187,7 +245,7 @@ function openInviteRegistrationIfPresent() {
 	}
 }
 
-const formatDailyOutput = (val) => { if (!val) return '+0 UGX'; const clean = String(val).replace(/^\++/, '').trim(); return `+${clean}`; };
+const formatDailyOutput = (val) => { if (!val) return `+${money(0)}`; const clean = String(val).replace(/^\++/, '').trim(); return `+${clean}`; };
 const productImages = {
 	1: '/images/products/mining/bronze.webp',
 	2: '/images/products/mining/graphite.webp',
@@ -307,7 +365,7 @@ function renderPagination(paginator, action, extraDataset = {}) {
 function withdrawalRows(rows = []) {
 	return rows.map((row) => {
 		const avatar = `<span class="withdraw-avatar withdraw-avatar-${safe(row.avatar_variant || 1)}">${row.avatar_url ? `<img src="${safe(row.avatar_url)}" alt="">` : safe(row.avatar_initial || '?')}</span>`;
-		return `<div class="withdraw-row">${avatar}<div class="withdraw-member"><strong>${safe(row.user)}</strong><span>withdrew</span></div><b>${amount(row.amount)} UGX</b></div>`;
+		return `<div class="withdraw-row">${avatar}<div class="withdraw-member"><strong>${safe(row.user)}</strong><span>withdrew</span></div><b>${money(row.amount)}</b></div>`;
 	}).join('');
 }
 function sessionPrompt() { return state.profile ? '' : `<button class="connect-inline" data-action="auth">${icon('lock')} Sign in to load your account data ${icon('arrow')}</button>`; }
@@ -402,7 +460,7 @@ function renderTopMinersHtml(topMinersList = []) {
 						</div>
 					</div>
 					<div class="podium-stats">
-						<div><span>Daily:</span> <strong>${formatDailyOutput(m.daily_output)}</strong></div>
+						<div><span>Daily:</span> <strong>${m.daily_output_usd ? `+${money(m.daily_output_usd)}` : formatDailyOutput(m.daily_output)}</strong></div>
 						<div><span>Hashrate:</span> <b style="color:var(--lime);">${safe(m.hashrate)}</b></div>
 					</div>
 				</div>
@@ -425,11 +483,11 @@ function renderTopMinersHtml(topMinersList = []) {
 				<small>${safe(m.hashrate)}</small>
 			</div>
 			<div class="miner-output">
-				<strong>${formatDailyOutput(m.daily_output)}</strong>
+				<strong>${m.daily_output_usd ? `+${money(m.daily_output_usd)}` : formatDailyOutput(m.daily_output)}</strong>
 				<small>Daily output</small>
 			</div>
 			<div class="miner-total">
-				<b style="color:var(--ink);">${safe(m.total_mined)}</b>
+				<b style="color:var(--ink);">${m.total_mined_usd ? money(m.total_mined_usd) : safe(m.total_mined)}</b>
 				<small style="display:block;color:var(--muted);font-size:9px;">Total mined</small>
 			</div>
 			<div class="miner-status">
@@ -464,41 +522,40 @@ function renderHome() {
 	const vip = home?.vip;
 	const activeEquipment = home?.active_equipment;
 	const balance = (value) => wallet ? maskedAmount(value) : '—';
-	const forex = home?.forex || state.forexRates;
-	const usdRate = Number(forex?.rates?.USD?.rate || forex?.USD_UGX || 3750);
-	const eurRate = Number(forex?.rates?.EUR?.rate || forex?.EUR_UGX || 4050);
-	const eurUsdRate = Number(forex?.EUR_USD || (usdRate > 0 ? eurRate / usdRate : 1.08));
-	const usdChange = forex?.rates?.USD?.change_pct ?? 0.25;
-	const eurChange = forex?.rates?.EUR?.change_pct ?? 0.18;
+	if (home?.currencies) syncCurrencyRates(home.currencies);
+	const cur = activeCurrency();
+	const ugxPerUsd = rateFor('UGX');
+	const eurPerUsd = rateFor('EUR');
+	const usdPerEur = eurPerUsd > 0 ? 1 / eurPerUsd : 1.087;
 
 	const miningForexCard = `
 		<article class="market-asset forex-asset-card">
 			<div class="market-asset-title">
 				<span class="coin-badge forex-badge" style="background:#d3ef7520;color:var(--lime);border-color:#d3ef7550;font-weight:700;">$€</span>
-				<strong>USD &amp; EUR Mining Currencies</strong>
-				<small>/UGX · Live Exchange Rates</small>
-				<button class="text-button" data-action="forex-convert-modal" style="margin-left:auto;font-size:11px;font-weight:700;color:var(--lime);padding:3px 9px;border:1px solid var(--line);border-radius:4px;background:#171c19;">Convert ⇄</button>
+				<strong>Supported Display Currencies</strong>
+				<small>USD · EUR · UGX (Admin Conversion Rates)</small>
+				<button class="text-button" data-action="choose-currency" style="margin-left:auto;font-size:11px;font-weight:700;color:var(--lime);padding:3px 9px;border:1px solid var(--line);border-radius:4px;background:#171c19;">Currency: ${safe(cur)} ⇄</button>
 			</div>
 			<div class="exchange-grid">
 				<div class="exchange-card">
-					<strong>Mining USD · Central Rate</strong>
-					<span>${amount(usdRate, 0)} UGX</span>
-					<small class="${usdChange >= 0 ? 'positive' : 'negative'}">${usdChange >= 0 ? '+' : ''}${safe(usdChange)}% · 1 USD</small>
+					<strong>USD · Base Currency</strong>
+					<span>$1.00 USD</span>
+					<small class="positive">Platform Base · 1 USD</small>
 				</div>
 				<div class="exchange-card">
-					<strong>Mining EUR · Central Rate</strong>
-					<span>${amount(eurRate, 0)} UGX</span>
-					<small class="${eurChange >= 0 ? 'positive' : 'negative'}">${eurChange >= 0 ? '+' : ''}${safe(eurChange)}% · 1 EUR</small>
+					<strong>EUR · Conversion Rate</strong>
+					<span>€${amount(eurPerUsd, 4)} EUR</span>
+					<small class="positive">1 USD = €${amount(eurPerUsd, 4)} (1 EUR ≈ $${amount(usdPerEur, 2)})</small>
 				</div>
 				<div class="exchange-card">
-					<strong>EUR / USD · Market Cross</strong>
-					<span>$${amount(eurUsdRate, 4)}</span>
-					<small class="positive">+0.05% · 1 EUR</small>
+					<strong>UGX · Conversion Rate</strong>
+					<span>${amount(ugxPerUsd, 0)} UGX</span>
+					<small class="positive">1 USD = ${amount(ugxPerUsd, 0)} UGX</small>
 				</div>
 				<div class="exchange-card">
-					<strong>USD / USDT · Mining Parity</strong>
-					<span>1.0000 USDT</span>
-					<small class="positive">1:1 Parity</small>
+					<strong>Your Active Currency</strong>
+					<span>${safe(cur)}</span>
+					<small class="positive">Click above to switch anytime</small>
 				</div>
 			</div>
 		</article>
@@ -522,11 +579,11 @@ function renderHome() {
 			</div>
 			<button class="primary-button" data-page="chat" style="padding:7px 16px;font-size:12px;background:#25D366;color:#101312;font-weight:700;">Join Chat 💬</button>
 		</section>
-		<section class="home-grid page-enter" aria-label="Account overview"><article class="panel wallet-panel"><div class="wallet-top"><span class="label">Total assets</span><button class="icon-button" data-action="toggle-balance" aria-label="Toggle balance visibility">${icon('eye')}</button></div><div class="wallet-total">${balance(wallet?.total_assets)}<small>UGX</small></div><div class="wallet-breakdown"><div><strong>${balance(wallet?.invest)} UGX</strong><span>Invest wallet</span></div><div><strong>${balance(wallet?.commission)} UGX</strong><span>Commission wallet</span></div></div>${sessionPrompt()}</article>
-			<article class="panel vip-panel"><div><div class="vip-panel-top"><span class="label">${activeEquipment ? 'Active Equipment' : 'Product'}</span><span class="vip-symbol">${icon('vip')}</span></div><div class="vip-tier">${safe(activeEquipment?.product_name || vip?.name || 'Choose a product')}</div><div class="vip-meta">${activeEquipment ? `Indicative: ${amount(activeEquipment.daily_income)} UGX/day · Active` : vip ? `Level ${safe(vip.level)} · ${amount(vip.deposit_amount)} UGX active` : 'Explore products and choose a plan that fits you.'}</div></div><button class="panel-link" data-page="products"><span>Explore products</span>${icon('arrow')}</button></article></section>
+		<section class="home-grid page-enter" aria-label="Account overview"><article class="panel wallet-panel"><div class="wallet-top"><span class="label">Total assets (${safe(cur)})</span><button class="icon-button" data-action="toggle-balance" aria-label="Toggle balance visibility">${icon('eye')}</button></div><div class="wallet-total">${balance(wallet?.total_assets)}</div><div class="wallet-breakdown"><div><strong>${balance(wallet?.invest)}</strong><span>Invest wallet</span></div><div><strong>${balance(wallet?.commission)}</strong><span>Commission wallet</span></div></div>${sessionPrompt()}</article>
+			<article class="panel vip-panel"><div><div class="vip-panel-top"><span class="label">${activeEquipment ? 'Active Equipment' : 'Product'}</span><span class="vip-symbol">${icon('vip')}</span></div><div class="vip-tier">${safe(activeEquipment?.product_name || vip?.name || 'Choose a product')}</div><div class="vip-meta">${activeEquipment ? `Indicative: ${money(activeEquipment.daily_income)}/day · Active` : vip ? `Level ${safe(vip.level)} · ${money(vip.deposit_amount)} active` : 'Explore products and choose a plan that fits you.'}</div></div><button class="panel-link" data-page="products"><span>Explore products</span>${icon('arrow')}</button></article></section>
 		<section class="quick-actions page-enter" aria-label="Quick actions">${[['deposit', 'Deposit', 'Add funds', 'deposit'], ['withdraw', 'Withdraw', 'Request payout', 'withdraw'], ['vip', 'VIP', 'Membership levels', 'vip'], ['events', 'Events', 'Platform updates', 'event'], ['faq', 'FAQ', 'Help center', 'help'], ['invite', 'Invite', 'Earn with referrals', 'invite'], ['about', 'About', 'Learn more', 'about'], ['app', 'App', 'Download app', 'app']].map(([action, label, subtitle, iconName]) => `<button class="quick-action" ${action === 'vip' ? 'data-page="vip"' : `data-action="${action}"`}><span class="quick-action-icon">${icon(iconName)}</span><span><strong>${label}</strong><small>${subtitle}</small></span></button>`).join('')}</section>
 		${home ? `<section class="section-heading"><div><h2>Withdraw log</h2><p>Recent opt-in member withdrawals</p></div></section><section class="withdraw-list">${withdrawals || emptyPanel('No public withdrawals yet.')}</section>` : ''}
-		<section class="section-heading"><div><h2>Mining currencies &amp; live rates</h2><p>Live exchange rates for USD &amp; EUR mining assets</p></div><button class="text-button" data-action="refresh">Refresh rates</button></section>
+		<section class="section-heading"><div><h2>Currencies &amp; conversion rates</h2><p>Official USD, EUR &amp; UGX conversion rates</p></div><button class="text-button" data-action="choose-currency">Change currency (${safe(cur)})</button></section>
 		<section class="market-assets">${miningForexCard}</section>
 		${topMinersCard}
 		<section class="share-panel"><h2>Share your link &amp; earn</h2><div class="social-row">${renderSocialShareButtons()}</div></section>`;
@@ -537,13 +594,14 @@ function renderHome() {
 function renderProducts() {
 	const levels = state.vip?.levels || [];
 	const isVipPage = state.page === 'vip';
+	const cur = activeCurrency();
 	if (!isVipPage) {
 		const cards = state.products.map((product, index) => {
 			const owned = state.ownedProducts.find((purchase) => purchase.product_id === product.id && ['pending', 'active'].includes(purchase.status));
-			const action = owned ? `<span class="product-status">${safe(owned.status === 'active' ? 'Active product' : 'Awaiting admin approval')}</span>` : `<button class="primary-button product-action" data-action="${state.token ? 'product-purchase' : 'auth'}" data-product-id="${safe(product.id)}">${state.token ? 'Choose MTN or Airtel' : 'Sign in to choose'} ${icon('arrow')}</button>`;
-			return `<article class="product-card page-enter"><div class="product-card-visual" style="--product-image: url('${safe(product.image_path)}')"><img class="product-image" src="${safe(product.image_path)}" alt="${safe(product.name)} mineral product"><span class="product-number">PRODUCT ${String(index + 1).padStart(2, '0')}</span></div><div class="product-card-body"><div class="product-card-heading"><div><p class="eyebrow">Mineral product</p><h2>${safe(product.name)}</h2></div><span class="product-badge">${safe(product.code)}</span></div><p class="product-description">${safe(product.tagline || 'Activation after payment verification.')}</p><div class="product-details"><div><span>Product price</span><strong>${amount(product.cost_price)} UGX</strong></div><div><span>Indicative daily</span><strong>${amount(product.daily_income)} UGX/day</strong></div><div><span>Duration</span><strong>${product.duration_days ? `${safe(product.duration_days)} days` : 'Open'}</strong></div></div>${action}</div></article>`;
+			const action = owned ? `<span class="product-status">${safe(owned.status === 'active' ? 'Active product' : 'Awaiting admin approval')}</span>` : `<button class="primary-button product-action" data-action="${state.token ? 'product-purchase' : 'auth'}" data-product-id="${safe(product.id)}">${state.token ? `Buy · ${money(product.cost_price)}` : 'Sign in to buy'} ${icon('arrow')}</button>`;
+			return `<article class="product-card page-enter"><div class="product-card-visual" style="--product-image: url('${safe(product.image_path)}')"><img class="product-image" src="${safe(product.image_path)}" alt="${safe(product.name)} mineral product"><span class="product-number">PRODUCT ${String(index + 1).padStart(2, '0')}</span></div><div class="product-card-body"><div class="product-card-heading"><div><p class="eyebrow">Mineral product</p><h2>${safe(product.name)}</h2></div><span class="product-badge">${safe(product.code)}</span></div><p class="product-description">${safe(product.tagline || 'Activation after payment verification.')}</p><div class="product-details"><div><span>Product price</span><strong>${money(product.cost_price)}</strong></div><div><span>Indicative daily</span><strong>${money(product.daily_income)}/day</strong></div><div><span>Duration</span><strong>${product.duration_days ? `${safe(product.duration_days)} days` : 'Open'}</strong></div></div>${action}</div></article>`;
 		}).join('');
-		$('#page-content').innerHTML = `${heading('Products', 'Mineral products', 'Choose MTN or Airtel, send the product price, then submit your transaction ID for admin verification.')}<section class="product-grid">${cards || emptyPanel('No products are currently available.')}</section>`;
+		$('#page-content').innerHTML = `${heading('Products', 'Mineral products', `Prices and daily earnings shown in ${cur}. Pay from your wallet or send the converted amount and submit your transaction ID.`)}<section class="product-grid">${cards || emptyPanel('No products are currently available.')}</section>`;
 		renderIcons(); setNav(); return;
 	}
 	const pageTitle = isVipPage ? 'VIP levels' : 'Products';
@@ -551,15 +609,15 @@ function renderProducts() {
 	const pageSubtitle = isVipPage ? 'Explore membership levels and mining windows.' : 'Explore deposit products and mining windows.';
 	const productLevels = levels.filter((level) => Number(level.level) > 0);
 	const vipLevels = levels.length ? levels : [{ level: 0, name: 'No equipment', min_deposit: 0, mining_window: '—', rebate_rates: {} }];
-	const rows = vipLevels.map((level) => `<div class="list-row"><span><b class="level-badge">LV ${safe(level.level)}</b></span><strong>${safe(level.name)}</strong><span>${Number(level.level) === 0 ? '0' : amount(level.min_deposit)}${level.max_deposit ? ` – ${amount(level.max_deposit)}` : Number(level.level) === 0 ? '' : '+'} UGX</span><span>${safe(level.mining_window || '—')}</span><span class="vip-rebate">${Object.entries(level.rebate_rates || {}).map(([key, value]) => `<b>${safe(key)} ${safe(value)}%</b>`).join('') || 'No rebate'}</span></div>`).join('');
-	const packages = (state.vip?.packages || []).map((pkg) => { const image = pkg.image_path || productImages[pkg.level] || productImages[1]; return `<article class="product-card page-enter"><div class="product-card-visual" style="--product-image: url('${safe(image)}')"><img class="product-image" src="${safe(image)}" alt="${safe(pkg.name)} VIP membership"><span class="product-number">VIP ${safe(pkg.level)}</span></div><div class="product-card-body"><div class="product-card-heading"><div><p class="eyebrow">TLS-style membership</p><h2>${safe(pkg.name)}</h2></div><span class="product-badge">${amount(pkg.price)} UGX</span></div><p class="product-description">${safe(pkg.tagline || 'Qualified members receive a monthly salary for the active term.')}</p><div class="product-details"><div><span>Recharge needed</span><strong>${amount(pkg.recharge_requirement)} UGX</strong></div><div><span>Team requirement</span><strong>${pkg.required_members.map((count, i) => `L${i + 1}: ${count}`).join(' · ')}</strong></div><div><span>Monthly salary</span><strong>${amount(pkg.monthly_salary)} UGX / mo</strong></div></div>${state.token ? `<button class="primary-button product-action" data-action="vip-purchase" data-level-id="${safe(pkg.id)}">Apply for VIP ${icon('arrow')}</button>` : '<button class="primary-button" data-action="auth">Sign in to apply</button>'}</div></article>` }).join('');
+	const rows = vipLevels.map((level) => `<div class="list-row"><span><b class="level-badge">LV ${safe(level.level)}</b></span><strong>${safe(level.name)}</strong><span>${Number(level.level) === 0 ? money(0) : money(level.min_deposit)}${level.max_deposit ? ` – ${money(level.max_deposit)}` : Number(level.level) === 0 ? '' : '+'}</span><span>${safe(level.mining_window || '—')}</span><span class="vip-rebate">${Object.entries(level.rebate_rates || {}).map(([key, value]) => `<b>${safe(key)} ${safe(value)}%</b>`).join('') || 'No rebate'}</span></div>`).join('');
+	const packages = (state.vip?.packages || []).map((pkg) => { const image = pkg.image_path || productImages[pkg.level] || productImages[1]; return `<article class="product-card page-enter"><div class="product-card-visual" style="--product-image: url('${safe(image)}')"><img class="product-image" src="${safe(image)}" alt="${safe(pkg.name)} VIP membership"><span class="product-number">VIP ${safe(pkg.level)}</span></div><div class="product-card-body"><div class="product-card-heading"><div><p class="eyebrow">TLS-style membership</p><h2>${safe(pkg.name)}</h2></div><span class="product-badge">${money(pkg.price)}</span></div><p class="product-description">${safe(pkg.tagline || 'Qualified members receive a monthly salary for the active term.')}</p><div class="product-details"><div><span>Recharge needed</span><strong>${money(pkg.recharge_requirement)}</strong></div><div><span>Team requirement</span><strong>${pkg.required_members.map((count, i) => `L${i + 1}: ${count}`).join(' · ')}</strong></div><div><span>Monthly salary</span><strong>${money(pkg.monthly_salary)} / mo</strong></div></div>${state.token ? `<button class="primary-button product-action" data-action="vip-purchase" data-level-id="${safe(pkg.id)}">Apply for VIP ${icon('arrow')}</button>` : '<button class="primary-button" data-action="auth">Sign in to apply</button>'}</div></article>` }).join('');
 	if (isVipPage) {
-		$('#page-content').innerHTML = `${heading('VIP membership', 'Membership packages', 'Own an active mineral product, meet the recharge target, and build a qualified Level 1, Level 2, and Level 3 team.')}<section class="product-grid">${packages || emptyPanel('No VIP packages are currently available.')}</section>`;
+		$('#page-content').innerHTML = `${heading('VIP membership', 'Membership packages', `Prices and monthly salaries shown in ${cur}. Own an active mineral product, meet the recharge target, and build a qualified team.`)}<section class="product-grid">${packages || emptyPanel('No VIP packages are currently available.')}</section>`;
 		renderIcons(); setNav(); return;
 	}
-	const cards = productLevels.map((level, index) => { const image = productImages[level.level] || productImages[1]; return `<article class="product-card product-level-${safe(level.level)} page-enter"><div class="product-card-visual" style="--product-image: url('${safe(image)}')"><img class="product-image" src="${safe(image)}" alt="${safe(level.name)} mineral product"><span class="product-number">PRODUCT ${String(index + 1).padStart(2, '0')}</span></div><div class="product-card-body"><div class="product-card-heading"><div><p class="eyebrow">Mining product</p><h2>${safe(level.name)}</h2></div><span class="product-badge">LV ${safe(level.level)}</span></div><p class="product-description">Activate this plan with a qualifying deposit and receive hashrate based on your active principal.</p><div class="product-details"><div><span>Starting deposit</span><strong>${amount(level.min_deposit)} UGX</strong></div><div><span>Mining window</span><strong>${safe(level.mining_window || 'Forever')}</strong></div><div><span>Target yield</span><strong>${amount(level.target_yield_pct, 2)}%</strong></div></div><button class="primary-button product-action" data-action="product-deposit" data-product-min="${safe(level.min_deposit)}" data-product-name="${safe(level.name)}">${state.token ? 'Choose this product' : 'Sign in to choose'} ${icon('arrow')}</button></div></article>` }).join('');
+	const cards = productLevels.map((level, index) => { const image = productImages[level.level] || productImages[1]; return `<article class="product-card product-level-${safe(level.level)} page-enter"><div class="product-card-visual" style="--product-image: url('${safe(image)}')"><img class="product-image" src="${safe(image)}" alt="${safe(level.name)} mineral product"><span class="product-number">PRODUCT ${String(index + 1).padStart(2, '0')}</span></div><div class="product-card-body"><div class="product-card-heading"><div><p class="eyebrow">Mining product</p><h2>${safe(level.name)}</h2></div><span class="product-badge">LV ${safe(level.level)}</span></div><p class="product-description">Activate this plan with a qualifying deposit and receive hashrate based on your active principal.</p><div class="product-details"><div><span>Starting deposit</span><strong>${money(level.min_deposit)}</strong></div><div><span>Mining window</span><strong>${safe(level.mining_window || 'Forever')}</strong></div><div><span>Target yield</span><strong>${amount(level.target_yield_pct, 2)}%</strong></div></div><button class="primary-button product-action" data-action="product-deposit" data-product-min="${safe(moneyInput(level.min_deposit))}" data-product-name="${safe(level.name)}">${state.token ? 'Choose this product' : 'Sign in to choose'} ${icon('arrow')}</button></div></article>` }).join('');
 	const content = isVipPage
-		? `<div class="metric-grid"><div class="metric-card"><span>Your current level</span><strong>${safe(state.vip?.current?.name || 'Sign in')}</strong></div><div class="metric-card"><span>Active deposits</span><strong>${state.vip?.current ? `${amount(state.vip.current.deposit_amount)} UGX` : '—'}</strong></div><div class="metric-card"><span>Hashrate</span><strong>${state.vip?.current ? amount(state.vip.current.hashrate, 3) : '—'}</strong></div><div class="metric-card"><span>Indicative daily</span><strong>${state.vip?.current ? `${amount(state.vip.current.estimated_daily)} UGX` : '—'}</strong></div></div><section class="section-heading"><div><h2>Membership tiers</h2><p>Deposit ranges, mining windows and referral rebates</p></div></section><section class="panel list-panel"><div class="list-row vip-table-head"><span class="label">Level</span><span class="label">Tier</span><span class="label">Deposit range</span><span class="label">Mining window</span><span class="label">Rebates</span></div>${rows || emptyPanel('No membership levels are configured.')}</section>`
+		? `<div class="metric-grid"><div class="metric-card"><span>Your current level</span><strong>${safe(state.vip?.current?.name || 'Sign in')}</strong></div><div class="metric-card"><span>Active deposits</span><strong>${state.vip?.current ? money(state.vip.current.deposit_amount) : '—'}</strong></div><div class="metric-card"><span>Hashrate</span><strong>${state.vip?.current ? amount(state.vip.current.hashrate, 3) : '—'}</strong></div><div class="metric-card"><span>Indicative daily</span><strong>${state.vip?.current ? money(state.vip.current.estimated_daily) : '—'}</strong></div></div><section class="section-heading"><div><h2>Membership tiers</h2><p>Deposit ranges, mining windows and referral rebates</p></div></section><section class="panel list-panel"><div class="list-row vip-table-head"><span class="label">Level</span><span class="label">Tier</span><span class="label">Deposit range</span><span class="label">Mining window</span><span class="label">Rebates</span></div>${rows || emptyPanel('No membership levels are configured.')}</section>`
 		: `<section class="product-grid">${cards || emptyPanel('No products are configured.')}</section>`;
 	$('#page-content').innerHTML = `${heading(pageKicker, pageTitle, pageSubtitle)}
 		${content}`;
@@ -587,7 +645,7 @@ function renderMining(inPlaceOnly = false) {
 		if (badge) badge.innerHTML = statusBadge;
 
 		const limitsEl = $('#mining-daily-limits');
-		if (limitsEl) limitsEl.innerHTML = `Daily Limit: <b>${amount(limits?.daily_limit || 0)} USDT</b> · Staked Today: <b>${amount(limits?.staked_today || 0)} USDT</b>`;
+		if (limitsEl) limitsEl.innerHTML = `Daily Limit: <b>${money(limits?.daily_limit || 0)}</b> · Staked Today: <b>${money(limits?.staked_today || 0)}</b>`;
 
 		if (round?.status === 'open') {
 			const countdownEl = $('#mining-countdown-title');
@@ -595,7 +653,7 @@ function renderMining(inPlaceOnly = false) {
 			const playersEl = $('#mining-players-text');
 			if (playersEl) playersEl.innerHTML = `Players in pool: <b>${safe(round.players ?? 0)}</b>`;
 			const sidesEl = $('#mining-side-totals');
-			if (sidesEl) sidesEl.innerHTML = `USD: <b>${amount(round.side_totals?.usd || 0)}</b> | UGX: <b>${amount(round.side_totals?.ugx || 0)}</b>`;
+			if (sidesEl) sidesEl.innerHTML = `USD Side: <b>${money(round.side_totals?.usd || 0)}</b> | UGX Side: <b>${money(round.side_totals?.ugx || 0)}</b>`;
 		} else if (round?.status === 'running') {
 			const mUSD = round.multipliers?.usd || '1.0000';
 			const mUGX = round.multipliers?.ugx || '1.0000';
@@ -604,21 +662,25 @@ function renderMining(inPlaceOnly = false) {
 			const ugxEl = $('#mining-ugx-multiplier');
 			if (ugxEl) ugxEl.textContent = `${safe(mUGX)}x`;
 			const poolEl = $('#mining-pool-total');
-			if (poolEl) poolEl.innerHTML = `Pool: <b>${amount(round.pool_total)} USDT</b>`;
+			if (poolEl) poolEl.innerHTML = `Pool: <b>${money(round.pool_total)}</b>`;
 			const capEl = $('#mining-cap-total');
-			if (capEl) capEl.innerHTML = `Payout Cap: <b>${amount(round.cap_total)} USDT (${safe(mining?.rules?.payout_cap_pct || 90)}%)</b>`;
+			if (capEl) capEl.innerHTML = `Payout Cap: <b>${money(round.cap_total)} (${safe(mining?.rules?.payout_cap_pct || 90)}%)</b>`;
 			const timeEl = $('#mining-time-left');
 			if (timeEl) timeEl.innerHTML = `Time Left: <b>${Math.ceil(Number(round.seconds_left ?? 0))}s</b>`;
 		}
 		return;
 	}
 
+	const cur = activeCurrency();
 	state.miningLastStatus = round?.status;
 	state.miningLastRoundId = round?.id;
 	state.miningLastStake = myStake ? myStake.status : null;
 	const currentInp = $('#stake-amount-input');
-	if (currentInp && currentInp.value) {
+	if (currentInp && currentInp.value && currentInp.dataset.currency === cur) {
 		state.stakeInputAmount = currentInp.value;
+	} else if (state.stakeInputCurrency !== cur) {
+		state.stakeInputAmount = moneyInput(10, cur);
+		state.stakeInputCurrency = cur;
 	}
 
 	let arenaBody = '';
@@ -630,39 +692,41 @@ function renderMining(inPlaceOnly = false) {
 	} else if (round?.status === 'running') {
 		const mUSD = round.multipliers?.usd || '1.0000';
 		const mUGX = round.multipliers?.ugx || '1.0000';
-		const myStakeHtml = myStake ? `<div class="info-banner" style="margin-top:14px;"><span>${icon('shield')}</span><span>Your Stake: <strong>${amount(myStake.amount)} USDT</strong> on <strong>${safe(myStake.side?.toUpperCase())}</strong> · Status: <strong>${safe(myStake.status)}</strong></span></div>
+		const myStakeHtml = myStake ? `<div class="info-banner" style="margin-top:14px;"><span>${icon('shield')}</span><span>Your Stake: <strong>${money(myStake.amount)}</strong> on <strong>${safe(myStake.side?.toUpperCase())}</strong> · Status: <strong>${safe(myStake.status)}</strong></span></div>
 			${myStake.status === 'active' ? `<button class="primary-button" style="width:100%;margin-top:10px;font-size:14px;min-height:46px;" data-action="stake-cashout">Cash Out Now</button>` : '<p class="form-note">Cash-out requested. Settling at tick close...</p>'}` : `<p class="form-note">Round is live. You can enter the next round once this round settles.</p>`;
 
 		arenaBody = `<div class="metric-grid" style="grid-template-columns:1fr 1fr;margin:12px 0;">
 				<div class="metric-card" style="border-color:#6ed4a744;text-align:center;">
 					<span style="font-weight:700;color:var(--lime);">USD Multiplier</span>
 					<strong id="mining-usd-multiplier" style="font-size:32px;color:var(--lime);">${safe(mUSD)}x</strong>
-					<small>Pool Staked: ${amount(round.side_totals?.usd || 0)} USDT</small>
+					<small>Pool Staked: ${money(round.side_totals?.usd || 0)}</small>
 				</div>
 				<div class="metric-card" style="border-color:#536044;text-align:center;">
 					<span style="font-weight:700;color:#8dc5f8;">UGX Multiplier</span>
 					<strong id="mining-ugx-multiplier" style="font-size:32px;color:#8dc5f8;">${safe(mUGX)}x</strong>
-					<small>Pool Staked: ${amount(round.side_totals?.ugx || 0)} USDT</small>
+					<small>Pool Staked: ${money(round.side_totals?.ugx || 0)}</small>
 				</div>
 			</div>
 			<div style="display:flex;justify-content:space-between;color:var(--muted);font-size:11px;margin-bottom:10px;">
-				<span id="mining-pool-total">Pool: <b>${amount(round.pool_total)} USDT</b></span>
-				<span id="mining-cap-total">Payout Cap: <b>${amount(round.cap_total)} USDT (${safe(mining?.rules?.payout_cap_pct || 90)}%)</b></span>
+				<span id="mining-pool-total">Pool: <b>${money(round.pool_total)}</b></span>
+				<span id="mining-cap-total">Payout Cap: <b>${money(round.cap_total)} (${safe(mining?.rules?.payout_cap_pct || 90)}%)</b></span>
 				<span id="mining-time-left">Time Left: <b>${Math.ceil(Number(round.seconds_left ?? 0))}s</b></span>
 			</div>
 			${myStakeHtml}`;
 	} else if (round?.status === 'open') {
-		const myStakeHtml = myStake ? `<div class="info-banner" style="margin-top:14px;"><span>${icon('shield')}</span><span>You entered <strong>${amount(myStake.amount)} USDT</strong> on <strong>${safe(myStake.side?.toUpperCase())}</strong>. Waiting for round to start...</span></div>`
+		const minStakeLocal = moneyInput(mining?.rules?.min_stake || 1, cur, 'ceil');
+		const maxStakeLocal = moneyInput(mining?.rules?.max_stake || 500, cur, 'floor');
+		const myStakeHtml = myStake ? `<div class="info-banner" style="margin-top:14px;"><span>${icon('shield')}</span><span>You entered <strong>${money(myStake.amount)}</strong> on <strong>${safe(myStake.side?.toUpperCase())}</strong>. Waiting for round to start...</span></div>`
 			: `<div style="display:grid;gap:12px;margin-top:14px;">
-				<label class="form-field">Stake Amount (USDT)
-					<input id="stake-amount-input" type="number" min="${safe(mining?.rules?.min_stake || 1)}" max="${safe(mining?.rules?.max_stake || 500)}" step="1" value="${safe(state.stakeInputAmount ?? '10')}">
+				<label class="form-field">Stake Amount (${safe(cur)})
+					<input id="stake-amount-input" data-currency="${safe(cur)}" type="number" min="${safe(minStakeLocal)}" max="${safe(maxStakeLocal)}" step="${cur === 'UGX' ? '1' : '0.01'}" value="${safe(state.stakeInputAmount ?? moneyInput(10, cur))}">
 				</label>
-				<div style="display:flex;gap:8px;margin-bottom:6px;">
-					${[5, 10, 25, 50, 100].map(v => `<button type="button" class="segment-button" data-action="set-stake-amount" data-val="${v}">${v} USDT</button>`).join('')}
+				<div style="display:flex;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+					${[5, 10, 25, 50, 100].map(v => { const lv = moneyInput(v, cur); return `<button type="button" class="segment-button" data-action="set-stake-amount" data-val="${safe(lv)}">${money(v)}</button>`; }).join('')}
 				</div>
 				<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-					<button class="primary-button" data-action="stake-enter" data-side="usd" style="background:#557b22;color:#fff;">Stake USD ↗</button>
-					<button class="primary-button" data-action="stake-enter" data-side="ugx" style="background:#2a4d69;color:#fff;">Stake UGX ↘</button>
+					<button class="primary-button" data-action="stake-enter" data-side="usd" style="background:#557b22;color:#fff;">Stake USD Side ↗</button>
+					<button class="primary-button" data-action="stake-enter" data-side="ugx" style="background:#2a4d69;color:#fff;">Stake UGX Side ↘</button>
 				</div>
 			</div>`;
 
@@ -674,7 +738,7 @@ function renderMining(inPlaceOnly = false) {
 				</div>
 				<div style="text-align:right;">
 					<span class="label">Side Totals</span>
-					<div id="mining-side-totals" style="font-size:12px;margin-top:4px;">USD: <b>${amount(round.side_totals?.usd || 0)}</b> | UGX: <b>${amount(round.side_totals?.ugx || 0)}</b></div>
+					<div id="mining-side-totals" style="font-size:12px;margin-top:4px;">USD Side: <b>${money(round.side_totals?.usd || 0)}</b> | UGX Side: <b>${money(round.side_totals?.ugx || 0)}</b></div>
 				</div>
 			</div>
 			${myStakeHtml}`;
@@ -687,9 +751,9 @@ function renderMining(inPlaceOnly = false) {
 		const historyRows = (state.miningHistory?.data || []).map(s => `
 			<div class="list-row">
 				<span>#${safe(s.id)}</span>
-				<strong>${amount(s.amount)} USDT on ${safe(s.side?.toUpperCase())}</strong>
+				<strong>${money(s.amount)} on ${safe(s.side?.toUpperCase())}</strong>
 				<span><b class="tag ${s.status === 'cashed' ? 'tag-good' : s.status === 'lost' ? 'danger-button' : ''}">${safe(s.status)}</b></span>
-				<span>${s.payout && Number(s.payout) > 0 ? `+${amount(s.payout, 4)} USDT` : (s.status === 'cashed' ? amount(s.payout, 4) : '—')}</span>
+				<span>${s.payout && Number(s.payout) > 0 ? `+${money(s.payout)}` : (s.status === 'cashed' ? money(s.payout) : '—')}</span>
 				<span>${safe(String(s.created_at || '').slice(0, 16))}</span>
 			</div>
 		`).join('');
@@ -698,40 +762,35 @@ function renderMining(inPlaceOnly = false) {
 		const roundRows = (state.miningRounds?.data || []).map(r => `
 			<div class="list-row">
 				<span>Round #${safe(r.id)}</span>
-				<strong>Pool: ${amount(r.pool_total)} USDT</strong>
+				<strong>Pool: ${money(r.pool_total)}</strong>
 				<span>${safe(r.end_reason || r.status)}</span>
-				<span>House Take: ${amount(r.house_take)} USDT</span>
+				<span>House Take: ${money(r.house_take)}</span>
 				<button class="text-button" data-action="stake-verify" data-round-id="${safe(r.id)}">Verify</button>
 			</div>
 		`).join('');
 		tabContent = `<section class="panel list-panel">${roundRows || emptyPanel('No settled rounds yet.')}</section>${renderPagination(state.miningRounds, 'mining-rounds-page')}`;
 	}
 
-	const usdRate = Number(state.forexRates?.rates?.USD?.rate || state.forexRates?.USD_UGX || 4046);
-	const eurRate = Number(state.forexRates?.rates?.EUR?.rate || state.forexRates?.EUR_UGX || 4465);
-	const investUgx = state.profile?.invest_balance ?? state.home?.wallets?.invest ?? 0;
-	const usdBal = Number(state.profile?.usd_balance ?? 0);
-	const eurBal = Number(state.profile?.eur_balance ?? 0);
+	const investUsd = state.profile?.invest_balance ?? state.home?.wallets?.invest ?? 0;
+	const commissionUsd = state.profile?.total_commission ?? state.home?.wallets?.commission ?? state.profile?.commission_balance ?? 0;
 
 	const forexBanner = state.token ? `
 		<section class="panel" style="margin-bottom:14px;background:var(--card-bg,#1a201c);border:1px solid var(--line);border-radius:8px;padding:14px 16px;">
 			<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
 				<div>
-					<div style="font-size:11px;font-weight:700;color:var(--lime);letter-spacing:0.5px;text-transform:uppercase;">Live Forex Exchange Rate</div>
+					<div style="font-size:11px;font-weight:700;color:var(--lime);letter-spacing:0.5px;text-transform:uppercase;">Active Currency: ${safe(cur)}</div>
 					<div style="font-size:12px;color:var(--muted);margin-top:2px;">
-						1 USD ≈ <b>${amount(usdRate, 0)} UGX</b> &nbsp;|&nbsp; 
-						1 EUR ≈ <b>${amount(eurRate, 0)} UGX</b>
+						1 USD = <b>€${amount(rateFor('EUR'), 4)} EUR</b> &nbsp;|&nbsp;
+						1 USD = <b>${amount(rateFor('UGX'), 0)} UGX</b>
 					</div>
 				</div>
 				<div style="display:flex;gap:6px;">
-					<button class="primary-button" data-action="forex-convert-modal" style="padding:6px 14px;font-size:12px;min-height:34px;">Convert Currency ⇄</button>
-					${(usdBal > 0 || eurBal > 0) ? `<button class="secondary-button" data-action="convert-all-to-ugx" style="padding:6px 14px;font-size:12px;min-height:34px;">Cash Out Forex to UGX ⟲</button>` : ''}
+					<button class="primary-button" data-action="choose-currency" style="padding:6px 14px;font-size:12px;min-height:34px;">Switch Currency (${safe(cur)}) ⇄</button>
 				</div>
 			</div>
-			<div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:10px;background:rgba(0,0,0,0.25);padding:10px 12px;border-radius:6px;font-size:11px;">
-				<div><span style="color:var(--muted);">Invest UGX:</span><br><strong style="font-size:13px;color:var(--ink);">${amount(investUgx)} UGX</strong></div>
-				<div><span style="color:var(--muted);">Mining USD:</span><br><strong style="font-size:13px;color:var(--lime);">$${amount(usdBal, 2)}</strong></div>
-				<div><span style="color:var(--muted);">Mining EUR:</span><br><strong style="font-size:13px;color:#8dc5f8;">€${amount(eurBal, 2)}</strong></div>
+			<div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:10px;background:rgba(0,0,0,0.25);padding:10px 12px;border-radius:6px;font-size:11px;">
+				<div><span style="color:var(--muted);">Invest Wallet:</span><br><strong style="font-size:13px;color:var(--lime);">${money(investUsd)}</strong></div>
+				<div><span style="color:var(--muted);">Commission Wallet:</span><br><strong style="font-size:13px;color:var(--ink);">${money(commissionUsd)}</strong></div>
 			</div>
 		</section>` : '';
 
@@ -753,7 +812,7 @@ function renderMining(inPlaceOnly = false) {
 		</section>` : '';
 
 	$('#page-content').innerHTML = `
-		${heading('Arena', 'Mining Rounds', 'Live simulated rate rounds with provably-fair mechanics and guaranteed 90% payout cap.')}
+		${heading('Arena', 'Mining Rounds', `Live simulated rate rounds shown in ${cur} with provably-fair mechanics and guaranteed 90% payout cap.`)}
 		${megaWeekendBanner}
 		${forexBanner}
 		<section id="mining-arena-section" class="mining-hero" style="display:block;margin-bottom:16px;">
@@ -769,7 +828,7 @@ function renderMining(inPlaceOnly = false) {
 
 		${state.token ? `
 		<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border:1px solid var(--line);border-radius:6px;background:var(--panel);margin-bottom:16px;font-size:11px;">
-			<span id="mining-daily-limits">Daily Limit: <b>${amount(limits?.daily_limit || 0)} USDT</b> · Staked Today: <b>${amount(limits?.staked_today || 0)} USDT</b></span>
+			<span id="mining-daily-limits">Daily Limit: <b>${money(limits?.daily_limit || 0)}</b> · Staked Today: <b>${money(limits?.staked_today || 0)}</b></span>
 			<div style="display:flex;gap:8px;">
 				<button class="text-button" data-action="stake-limit-modal">Set Daily Limit</button>
 				<button class="text-button" data-action="stake-exclude-modal">Self-Exclude</button>
@@ -1223,10 +1282,10 @@ function renderTeam() {
 	const levels = stats?.levels || [];
 	const selected = levels.find((item) => Number(item.level) === state.teamLevel);
 	const members = state.teamMembers?.data || [];
-	const memberRows = members.map((member) => `<div class="list-row"><span>${safe(member.joined_at || 'Member')}</span><strong>${safe(member.user)}</strong><span>${member.valid ? '<span class="tag tag-good">Active</span>' : '<span class="tag">Pending</span>'}</span><span>${amount(member.deposited)} UGX</span></div>`).join('');
+	const memberRows = members.map((member) => `<div class="list-row"><span>${safe(member.joined_at || 'Member')}</span><strong>${safe(member.user)}</strong><span>${member.valid ? '<span class="tag tag-good">Active</span>' : '<span class="tag">Pending</span>'}</span><span>${money(member.deposited)}</span></div>`).join('');
 	const inviteLink = state.team?.invite_link || state.profile?.invite_link || '';
 	$('#page-content').innerHTML = `${heading('Referral network', 'My team', 'Track your referrals and the commissions they generate.')}<section class="invite-panel"><div class="invite-copy"><strong>Grow your network</strong><span>Invite code: <b>${safe(state.team?.invite_code || '')}</b></span></div><div class="invite-link"><code>${safe(inviteLink)}</code><button data-action="copy-invite">Copy</button></div><div class="social-row">${renderSocialShareButtons(true)}</div></section>
-		<div class="metric-grid"><div class="metric-card"><span>Team size</span><strong>${amount(stats?.team_size, 0)}</strong></div><div class="metric-card"><span>Referral commissions</span><strong>${amount(stats?.ref_commissions)} UGX</strong></div><div class="metric-card"><span>Team deposits</span><strong>${amount(stats?.team_deposits)} UGX</strong></div><div class="metric-card"><span>Team withdrawals</span><strong>${amount(stats?.team_withdrawals)} UGX</strong></div></div>
+		<div class="metric-grid"><div class="metric-card"><span>Team size</span><strong>${amount(stats?.team_size, 0)}</strong></div><div class="metric-card"><span>Referral commissions</span><strong>${money(stats?.ref_commissions)}</strong></div><div class="metric-card"><span>Team deposits</span><strong>${money(stats?.team_deposits)}</strong></div><div class="metric-card"><span>Team withdrawals</span><strong>${money(stats?.team_withdrawals)}</strong></div></div>
 		<section class="section-heading"><div><h2>Referral levels</h2><p>Member counts and valid active deposits</p></div><button class="text-button" data-action="commissions">View commissions</button></section><div class="metric-grid">${[1, 2, 3].map((number) => { const level = levels.find((item) => Number(item.level) === number); return `<button class="metric-card level-select ${state.teamLevel === number ? 'is-selected' : ''}" data-team-level="${number}"><span>Level ${number}</span><strong>${level ? `${amount(level.count, 0)} members` : '0 members'}</strong><span class="metric-sub">${level ? `${amount(level.valid, 0)} valid` : '0 valid'}</span></button>`; }).join('')}</div>
 		<section class="section-heading"><div><h2>Level ${state.teamLevel} members</h2><p>${selected ? `${selected.valid} valid · ${selected.count} total` : 'Referral members'}</p></div></section><section class="panel list-panel">${memberRows || emptyPanel('No members at this level yet.')}</section>${renderPagination(state.teamMembers, 'team-members-page')}`;
 	setNav();
@@ -1235,7 +1294,12 @@ function renderTeam() {
 function menuButton(iconName, label, action) { return `<button data-action="${action}"><span class="menu-icon">${icon(iconName)}</span><span>${safe(label)}</span><span class="menu-chevron">›</span></button>`; }
 function renderMe() {
 	const profile = state.profile;
-	const ownedCards = profile ? state.ownedProducts.filter((purchase) => purchase.status === 'active').map((purchase) => `<article class="panel"><div class="section-heading"><div><h2>${safe(purchase.product?.name || 'Product')}</h2><p>Active since ${safe(String(purchase.activated_at || '').slice(0, 10))}</p></div><span class="tag tag-good">Active</span></div><div class="metric-grid"><div class="metric-card"><span>Daily income</span><strong>${amount(purchase.daily_income)} UGX</strong></div><div class="metric-card"><span>Earned</span><strong>${amount(purchase.earned_amount)} UGX</strong></div><div class="metric-card"><span>Available to withdraw</span><strong>${amount(purchase.available_to_cash_out)} UGX</strong></div></div><button class="primary-button" data-action="product-cashout" data-purchase-id="${safe(purchase.id)}" data-available="${safe(purchase.available_to_cash_out)}">Withdraw funds</button></article>`).join('') : '';
+	const cur = activeCurrency();
+	const ownedCards = profile ? state.ownedProducts.filter((purchase) => purchase.status === 'active').map((purchase) => {
+		const image = purchase.product?.image_path || productImages[purchase.product?.sort_order] || productImages[purchase.product_id] || '/images/products/mining/bronze.webp';
+		const name = purchase.product?.name || 'Product';
+		return `<article class="panel"><div class="section-heading"><div class="owned-product-header"><img class="owned-product-thumb" src="${safe(image)}" alt="${safe(name)}"><div><h2>${safe(name)}</h2><p>Active since ${safe(String(purchase.activated_at || '').slice(0, 10))}</p></div></div><span class="tag tag-good">Active</span></div><div class="metric-grid"><div class="metric-card"><span>Daily income</span><strong>${money(purchase.daily_income)}</strong></div><div class="metric-card"><span>Earned</span><strong>${money(purchase.earned_amount)}</strong></div><div class="metric-card"><span>Available to withdraw</span><strong>${money(purchase.available_to_cash_out)}</strong></div></div><button class="primary-button" data-action="product-cashout" data-purchase-id="${safe(purchase.id)}" data-available="${safe(purchase.available_to_cash_out)}">Withdraw funds</button></article>`;
+	}).join('') : '';
 
 	const avatarHtml = profile?.avatar_url
 		? `<img src="${safe(profile.avatar_url)}" alt="Avatar">`
@@ -1260,7 +1324,10 @@ function renderMe() {
 		</div>
 	` : '';
 
-	$('#page-content').innerHTML = `${heading('Personal workspace', 'My account', 'Manage your wallets, profile and account security.')}<section class="profile-hero">${avatarBlock}<div><h2>${safe(profile?.identity_masked || 'Guest account')}</h2><p>${profile ? `Invite code ${safe(profile.invite_code)} · ${profile.totp_enabled ? 'Authenticator enabled' : 'Authenticator not enabled'}` : 'Sign in to connect your account and load real wallet data.'}</p>${avatarActions}</div></section>
+	const investUsd = state.home?.wallets?.invest ?? profile?.invest_balance ?? 0;
+	const commissionUsd = state.home?.wallets?.commission ?? profile?.total_commission ?? profile?.commission_balance ?? 0;
+
+	$('#page-content').innerHTML = `${heading('Personal workspace', 'My account', 'Manage your wallets, preferred currency, profile and account security.')}<section class="profile-hero">${avatarBlock}<div><h2>${safe(profile?.identity_masked || 'Guest account')}</h2><p>${profile ? `Invite code ${safe(profile.invite_code)} · Currency: ${safe(cur)} · ${profile.totp_enabled ? 'Authenticator enabled' : 'Authenticator not enabled'}` : 'Sign in to connect your account and load real wallet data.'}</p>${avatarActions}</div></section>
 		${profile?.is_admin ? `
 		<section class="panel page-enter" style="margin-bottom:16px;border:1px solid #6ed4a7;background:linear-gradient(135deg,rgba(26,55,36,0.9),rgba(17,35,23,0.95));padding:16px 20px;border-radius:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
 			<div>
@@ -1270,7 +1337,7 @@ function renderMe() {
 			</div>
 			<button class="primary-button" data-page="admin" style="padding:10px 22px;font-weight:700;background:var(--lime);color:#101312;">Open Console →</button>
 		</section>` : ''}
-		${profile ? `<div class="metric-grid"><div class="metric-card"><span>Invest wallet</span><strong>${amount(state.home?.wallets?.invest)} UGX</strong></div><div class="metric-card"><span>Commission wallet</span><strong>${amount(state.home?.wallets?.commission)} UGX</strong></div><div class="metric-card"><span>Mining USD</span><strong>$${amount(state.profile?.usd_balance || state.home?.wallets?.usd, 2)}</strong></div><div class="metric-card"><span>Mining EUR</span><strong>€${amount(state.profile?.eur_balance || state.home?.wallets?.eur, 2)}</strong></div></div>` : `<div class="info-banner"><span>${icon('lock')}</span><span>Your private account information is shown after you sign in.</span></div>`}
+		${profile ? `<div class="metric-grid"><div class="metric-card"><span>Invest wallet</span><strong>${money(investUsd)}</strong></div><div class="metric-card"><span>Commission wallet</span><strong>${money(commissionUsd)}</strong></div><button type="button" class="metric-card" data-action="choose-currency" style="text-align:left;cursor:pointer;"><span>Preferred currency</span><strong style="color:var(--lime);">${safe(cur)} · Switch ⇄</strong></button></div>` : `<div class="info-banner"><span>${icon('lock')}</span><span>Your private account information is shown after you sign in.</span></div>`}
 		${profile ? `
 		<div style="display:flex;justify-content:space-between;align-items:center;background:linear-gradient(135deg,rgba(26,55,36,0.8),rgba(17,35,23,0.9));border:1px solid #25D36644;border-radius:8px;padding:12px 16px;margin:14px 0 16px 0;">
 			<div>
@@ -1281,7 +1348,7 @@ function renderMe() {
 		</div>` : ''}
 		${ownedCards ? `<p class="account-section-title">Owned products</p><section class="stacked-panels">${ownedCards || emptyPanel('No active products yet.')}</section>` : ''}
 		${profile?.is_admin ? `<p class="account-section-title">Administration</p><section class="account-menu"><button data-page="admin"><span class="menu-icon">${icon('settings')}</span><span>Staff Management Console</span><span class="menu-chevron">›</span></button></section>` : ''}
-		<p class="account-section-title">Wallet</p><section class="account-menu">${menuButton('deposit', 'Deposit funds', 'deposit')}${menuButton('withdraw', 'Withdraw funds', 'withdraw')}${menuButton('transfer', 'Transfer between wallets', 'transfer')}${menuButton('statement', 'Statements', 'statements')}${menuButton('statement', 'Deposit history', 'deposit-history')}${menuButton('statement', 'Withdrawal history', 'withdrawal-history')}</section><p class="account-section-title">Security and support</p><section class="account-menu">${menuButton('chat', 'Private 1-on-1 Support Chat', 'open-private-chat')}${menuButton('lock', 'Security PIN', 'set-pin')}${menuButton('shield', profile?.totp_enabled ? 'Disable Authenticator' : 'Enable Authenticator', 'totp')}${menuButton('user', 'Change password', 'password')}${menuButton('bell', 'Notifications', 'notifications')}${menuButton('help', 'FAQ and support', 'faq')}</section>
+		<p class="account-section-title">Wallet &amp; currency</p><section class="account-menu">${menuButton('transfer', `Preferred currency (${cur})`, 'choose-currency')}${menuButton('deposit', 'Deposit funds', 'deposit')}${menuButton('withdraw', 'Withdraw funds', 'withdraw')}${menuButton('transfer', 'Transfer between wallets', 'transfer')}${menuButton('statement', 'Statements', 'statements')}${menuButton('statement', 'Deposit history', 'deposit-history')}${menuButton('statement', 'Withdrawal history', 'withdrawal-history')}</section><p class="account-section-title">Security and support</p><section class="account-menu">${menuButton('chat', 'Private 1-on-1 Support Chat', 'open-private-chat')}${menuButton('lock', 'Security PIN', 'set-pin')}${menuButton('shield', profile?.totp_enabled ? 'Disable Authenticator' : 'Enable Authenticator', 'totp')}${menuButton('user', 'Change password', 'password')}${menuButton('bell', 'Notifications', 'notifications')}${menuButton('help', 'FAQ and support', 'faq')}</section>
 		${profile ? '<button class="secondary-button logout-button" data-action="logout">Sign out</button>' : '<button class="primary-button logout-button" data-action="auth">Sign in or create an account</button>'}`;
 	renderIcons(); setNav();
 }
@@ -1329,7 +1396,7 @@ function renderAdmin() {
 
 	if (activeTab === 'clients') {
 		// TLS-style Customers View
-		const productOptions = products.map((p) => `<option value="${safe(p.id)}">${safe(p.name)} — ${amount(p.cost_price)} UGX</option>`).join('');
+		const productOptions = products.map((p) => `<option value="${safe(p.id)}">${safe(p.name)} — $${amount(p.cost_price)} USD</option>`).join('');
 
 		const clientCards = clients.map((client) => {
 			const activeProducts = client.active_products || [];
@@ -1339,8 +1406,8 @@ function renderAdmin() {
 						<div class="mini-lock-info">
 							<img class="mini-lock-thumb" src="${safe(p.image_url || '/images/products/mining/bronze.webp')}" alt="">
 							<div>
-								<p><b>${safe(p.product_name)}</b>${!isCustomerManager && p.principal !== null ? ` (${amount(p.principal)} UGX)` : ''}</p>
-								<small>${p.days_left !== null ? p.days_left + ' days left' : 'Ongoing'} · ${amount(p.daily_income)} UGX/day${!isCustomerManager && p.earned_so_far !== null ? ` · ${amount(p.earned_so_far)} UGX earned` : ''}</small>
+								<p><b>${safe(p.product_name)}</b>${!isCustomerManager && p.principal !== null ? ` ($${amount(p.principal)} USD)` : ''}</p>
+								<small>${p.days_left !== null ? p.days_left + ' days left' : 'Ongoing'} · $${amount(p.daily_income)} USD/day${!isCustomerManager && p.earned_so_far !== null ? ` · $${amount(p.earned_so_far)} USD earned` : ''}</small>
 							</div>
 						</div>
 					</div>
@@ -1357,15 +1424,15 @@ function renderAdmin() {
 						<div class="client-summary-meta">
 							<span>${safe(client.phone || client.email || '—')}</span>
 							<span><b>${client.active_products_count || 0}</b> machines</span>
-							${!isCustomerManager && client.total_earned !== null ? `<span>${amount(client.total_earned)} UGX earned</span>` : ''}
+							${!isCustomerManager && client.total_earned !== null ? `<span>$${amount(client.total_earned)} USD earned</span>` : ''}
 						</div>
 					</summary>
 					<div class="client-body">
 						${!isCustomerManager ? `
 						<div class="client-stats-strip">
-							<span>Invest Balance: <b>${amount(client.invest_balance)} UGX</b></span>
-							<span>Commission: <b>${amount(client.commission_balance)} UGX</b></span>
-							<span>Total Held: <b>${amount(client.total_balance)} UGX</b></span>
+							<span>Invest Balance: <b>$${amount(client.invest_balance)} USD</b></span>
+							<span>Commission: <b>$${amount(client.commission_balance)} USD</b></span>
+							<span>Total Held: <b>$${amount(client.total_balance)} USD</b></span>
 							<span>Joined: <b>${client.created_at ? new Date(client.created_at).toLocaleDateString() : '—'}</b></span>
 						</div>` : `
 						<div class="client-stats-strip">
@@ -1403,7 +1470,7 @@ function renderAdmin() {
 				<div class="metric-card"><span>Total Clients</span><strong>${amount(clientStats.total || 0, 0)}</strong></div>
 				<div class="metric-card"><span>With Equipment</span><strong>${amount(clientStats.with_product || 0, 0)}</strong></div>
 				<div class="metric-card"><span>Without Equipment</span><strong>${amount(clientStats.without_product || 0, 0)}</strong></div>
-				${!isCustomerManager ? `<div class="metric-card"><span>Active Equipment Value</span><strong>${amount(clientStats.active_value || 0)} UGX</strong></div>` : ''}
+				${!isCustomerManager ? `<div class="metric-card"><span>Active Equipment Value</span><strong>$${amount(clientStats.active_value || 0)} USD</strong></div>` : ''}
 			</section>
 
 			<div class="filter-pills">
@@ -1437,7 +1504,7 @@ function renderAdmin() {
 
 		const depositRows = deposits.map((d) => `
 			<div class="admin-table-row">
-				<strong>${amount(d.amount)} UGX</strong>
+				<strong>$${amount(d.amount)} USD${d.submitted_currency && d.submitted_currency !== 'USD' && d.submitted_amount ? `<small style="display:block;color:var(--lime);">Paid: ${amount(d.submitted_amount, d.submitted_currency === 'UGX' ? 0 : 2)} ${safe(d.submitted_currency)}</small>` : ''}</strong>
 				<span>${safe(d.user?.email || d.user?.phone)}</span>
 				<span>TX ${safe(d.txid || '—')} · ${safe(d.payment_method || 'Mobile')}</span>
 				<span>${safe(d.status)}</span>
@@ -1452,9 +1519,9 @@ function renderAdmin() {
 
 		const withdrawalRows = withdrawals.map((w) => `
 			<div class="admin-table-row">
-				<strong>${amount(w.amount)} UGX</strong>
+				<strong>$${amount(w.amount)} USD</strong>
 				<span>${safe(w.user?.email || w.user?.phone)}<small>Send to: ${safe((w.payout_method || w.network || 'Payout').toUpperCase())} · ${safe(w.phone || w.address || '—')} · ${safe(w.account_name || '—')}</small></span>
-				<span>Net: ${amount(w.net_amount)} UGX (${safe(w.wallet)})</span>
+				<span>Net: $${amount(w.net_amount)} USD${w.payout_currency && w.payout_currency !== 'USD' && w.payout_amount ? ` <b style="color:var(--lime);">(${amount(w.payout_amount, w.payout_currency === 'UGX' ? 0 : 2)} ${safe(w.payout_currency)})</b>` : ''} (${safe(w.wallet)})</span>
 				<span>${safe(w.status)}</span>
 				<span>
 					${w.status === 'pending' && isOpsAdmin ? `
@@ -1470,7 +1537,7 @@ function renderAdmin() {
 
 		const purchaseRows = purchases.map((purchase) => `
 			<div class="admin-table-row">
-				<strong>${safe(purchase.product?.name)}<small>${amount(purchase.principal)} UGX</small></strong>
+				<strong>${safe(purchase.product?.name)}<small>$${amount(purchase.principal)} USD</small></strong>
 				<span>${safe(purchase.user?.email || purchase.user?.phone)}</span>
 				<span>${purchase.payment_method === 'wallet' ? 'Wallet payment' : `${safe(String(purchase.payment_method || 'Payment').toUpperCase())} · ${safe(purchase.payment_number || 'Number unavailable')} · TX ${safe(purchase.transaction_id || '—')}`}</span>
 				<span>${safe(purchase.status)}</span>
@@ -1503,11 +1570,38 @@ function renderAdmin() {
 			${statusPills}
 			<section class="metric-grid admin-metrics" style="margin-bottom:16px">
 				<div class="metric-card"><span>Total Users</span><strong>${amount(overview.users, 0)}</strong></div>
-				<div class="metric-card"><span>Confirmed Deposits</span><strong>${amount(overview.deposits_confirmed)} UGX</strong></div>
+				<div class="metric-card"><span>Confirmed Deposits</span><strong>$${amount(overview.deposits_confirmed)} USD</strong></div>
 				<div class="metric-card"><span>Pending Deposits</span><strong>${amount(overview.pending_deposits, 0)}</strong></div>
-				<div class="metric-card"><span>Pending Withdrawals</span><strong>${amount(overview.pending_withdrawals)} UGX</strong></div>
-				<div class="metric-card"><span>Completed Withdrawals</span><strong>${amount(overview.withdrawals_completed)} UGX</strong></div>
-				<div class="metric-card"><span>Net Position</span><strong>${amount(overview.net_position)} UGX</strong></div>
+				<div class="metric-card"><span>Pending Withdrawals</span><strong>$${amount(overview.pending_withdrawals)} USD</strong></div>
+				<div class="metric-card"><span>Completed Withdrawals</span><strong>$${amount(overview.withdrawals_completed)} USD</strong></div>
+				<div class="metric-card"><span>Net Position</span><strong>$${amount(overview.net_position)} USD</strong></div>
+			</section>
+
+			<section class="admin-section" style="background:#171f24;border:1px solid #d3ef7544;border-radius:10px;padding:16px 20px;margin-bottom:20px;">
+				<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+					<div>
+						<h2 style="font-size:15px;margin:0;display:flex;align-items:center;gap:8px;">💱 Currency Conversion Rates (Base: $1.00 USD)</h2>
+						<p style="color:var(--muted);font-size:12px;margin:4px 0 0 0;">All prices and wallets are stored in USD. Set the manual conversion rates for customers who choose EUR or UGX.</p>
+					</div>
+					${isOpsAdmin ? `<button class="primary-button" data-action="edit-currency-rates" style="padding:6px 14px;font-size:12px;">Edit Rates ⚙️</button>` : ''}
+				</div>
+				<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:14px;">
+					<div style="background:#101312;padding:10px 14px;border-radius:6px;border:1px solid var(--line);">
+						<small style="color:var(--lime);font-weight:700;">USD · Default Base Currency</small>
+						<div style="font-size:14px;font-weight:700;margin-top:2px;">1 USD = $1.00 USD</div>
+						<div style="font-size:11px;color:var(--muted);">Single stored ledger currency</div>
+					</div>
+					<div style="background:#101312;padding:10px 14px;border-radius:6px;border:1px solid var(--line);">
+						<small style="color:#8dc5f8;font-weight:700;">EUR · Euro Rate</small>
+						<div style="font-size:14px;font-weight:700;margin-top:2px;">1 USD = €${amount(state.admin?.currencyRates?.EUR ?? state.currencyRates.EUR, 4)} EUR</div>
+						<div style="font-size:11px;color:var(--muted);">Manual admin EUR conversion</div>
+					</div>
+					<div style="background:#101312;padding:10px 14px;border-radius:6px;border:1px solid var(--line);">
+						<small style="color:#facc15;font-weight:700;">UGX · Ugandan Shilling Rate</small>
+						<div style="font-size:14px;font-weight:700;margin-top:2px;">1 USD = ${amount(state.admin?.currencyRates?.UGX ?? state.currencyRates.UGX, 0)} UGX</div>
+						<div style="font-size:11px;color:var(--muted);">Manual admin UGX conversion</div>
+					</div>
+				</div>
 			</section>
 
 			<section class="admin-section" style="background:#17221a;border:1px solid #25D36640;border-radius:10px;padding:16px 20px;margin-bottom:20px;">
@@ -1584,9 +1678,9 @@ function renderAdmin() {
 			<div class="admin-table-row" style="display:grid;grid-template-columns:1fr 1fr 1.2fr 1.2fr 1.2fr 1fr;gap:8px;font-size:12px;padding:8px 12px;border-bottom:1px solid #222;align-items:center;">
 				<strong>#${safe(r.id)}</strong>
 				<span><span class="tag ${r.status === 'settled' ? 'tag-good' : r.status === 'running' ? 'tag-good' : ''}">${safe(r.status)}</span></span>
-				<span>${amount(r.pool_total || 0)} USDT</span>
-				<span>${amount(r.paid_total || 0)} USDT</span>
-				<span style="color:var(--lime);font-weight:600;">${amount(r.house_take || 0)} USDT</span>
+				<span>$${amount(r.pool_total || 0)} USD</span>
+				<span>$${amount(r.paid_total || 0)} USD</span>
+				<span style="color:var(--lime);font-weight:600;">$${amount(r.house_take || 0)} USD</span>
 				<span>${safe(r.players || 0)} players</span>
 			</div>
 		`).join('');
@@ -1600,8 +1694,8 @@ function renderAdmin() {
 						<div style="font-size:11px;color:var(--muted);">${safe(product.code)} · ${product.is_active ? '<span style="color:var(--lime);font-weight:600;">Active</span>' : '<span style="color:#e06c75;font-weight:600;">Inactive</span>'}</div>
 					</div>
 				</div>
-				<label style="flex:1;min-width:110px;">Price (UGX)<input data-product-field="cost_price" data-product-id="${safe(product.id)}" type="number" min="1" step="1" value="${safe(product.cost_price)}" ${!isOpsAdmin ? 'disabled' : ''}></label>
-				<label style="flex:1;min-width:110px;">Daily income<input data-product-field="daily_income" data-product-id="${safe(product.id)}" type="number" min="0" step="any" value="${safe(product.daily_income)}" ${!isOpsAdmin ? 'disabled' : ''}></label>
+				<label style="flex:1;min-width:110px;">Price (USD)<input data-product-field="cost_price" data-product-id="${safe(product.id)}" type="number" min="0.01" step="any" value="${safe(product.cost_price)}" ${!isOpsAdmin ? 'disabled' : ''}></label>
+				<label style="flex:1;min-width:110px;">Daily income (USD)<input data-product-field="daily_income" data-product-id="${safe(product.id)}" type="number" min="0" step="any" value="${safe(product.daily_income)}" ${!isOpsAdmin ? 'disabled' : ''}></label>
 				<label style="flex:1;min-width:70px;">Days<input data-product-field="duration_days" data-product-id="${safe(product.id)}" type="number" min="1" value="${safe(product.duration_days || '')}" ${!isOpsAdmin ? 'disabled' : ''}></label>
 				${isOpsAdmin ? `
 					<div style="display:flex;gap:6px;align-items:center;">
@@ -1634,10 +1728,10 @@ function renderAdmin() {
 
 				<div class="metric-grid admin-metrics" style="margin:14px 0;">
 					<div class="metric-card"><span>Settled Rounds</span><strong>${safe(stakeSummary.rounds_settled || 0)}</strong></div>
-					<div class="metric-card"><span>Total Pool Staked</span><strong>${amount(stakeSummary.total_staked || 0)} USDT</strong></div>
-					<div class="metric-card"><span>Total Paid to Miners</span><strong>${amount(stakeSummary.total_paid_out || 0)} USDT</strong></div>
-					<div class="metric-card"><span>House Take (Margin)</span><strong style="color:var(--lime);">${amount(stakeSummary.house_take || 0)} USDT</strong></div>
-					<div class="metric-card"><span>Stakes In Play</span><strong>${amount(stakeSummary.in_play || 0)} USDT</strong></div>
+					<div class="metric-card"><span>Total Pool Staked</span><strong>${money(stakeSummary.total_staked || 0)}</strong></div>
+					<div class="metric-card"><span>Total Paid to Miners</span><strong>${money(stakeSummary.total_paid_out || 0)}</strong></div>
+					<div class="metric-card"><span>House Take (Margin)</span><strong style="color:var(--lime);">${money(stakeSummary.house_take || 0)}</strong></div>
+					<div class="metric-card"><span>Stakes In Play</span><strong>${money(stakeSummary.in_play || 0)}</strong></div>
 					<div class="metric-card"><span>Void / Refunded</span><strong>${safe(stakeSummary.rounds_void || 0)}</strong></div>
 				</div>
 
@@ -1672,13 +1766,13 @@ function renderAdmin() {
 						<label class="form-field">Round Countdown (Seconds)
 							<input name="open_seconds" type="number" step="1" min="5" max="120" value="${safe(stakeSettings.open_seconds || 15)}" ${!isOpsAdmin ? 'disabled' : ''} required>
 						</label>
-						<label class="form-field">Min Stake (USDT)
+						<label class="form-field">Min Stake (USD)
 							<input name="min_stake" type="number" step="any" min="0.1" value="${safe(stakeSettings.min_stake || 1)}" ${!isOpsAdmin ? 'disabled' : ''} required>
 						</label>
-						<label class="form-field">Max Stake (USDT)
+						<label class="form-field">Max Stake (USD)
 							<input name="max_stake" type="number" step="any" min="1" value="${safe(stakeSettings.max_stake || 500)}" ${!isOpsAdmin ? 'disabled' : ''} required>
 						</label>
-						<label class="form-field">Default Daily Limit (USDT)
+						<label class="form-field">Default Daily Limit (USD)
 							<input name="default_daily_limit" type="number" step="1" min="1" value="${safe(stakeSettings.default_daily_limit || 100)}" ${!isOpsAdmin ? 'disabled' : ''} required>
 						</label>
 						<label class="form-field">Volatility (Basis Points)
@@ -1880,6 +1974,7 @@ async function loadPage(page = state.page) {
 				reqs.push(api('admin/stake/summary').catch(() => ({})));
 				reqs.push(api('admin/stake/rounds?page=1').catch(() => ({ data: [] })));
 				reqs.push(api('admin/payment-methods').catch(() => ({})));
+				reqs.push(api('admin/currency-rates').catch(() => ({})));
 			}
 			if (role === 'super_admin') {
 				reqs.push(api('super-admin/admins').catch(() => []));
@@ -1902,9 +1997,11 @@ async function loadPage(page = state.page) {
 				state.admin.stakeSummary = results[8] || {};
 				state.admin.stakeRounds = results[9] || { data: [] };
 				state.admin.paymentMethods = results[10] || {};
+				state.admin.currencyRates = results[11]?.rates || null;
+				if (results[11]?.rates) syncCurrencyRates(results[11]);
 			}
 			if (role === 'super_admin') {
-				state.admin.adminsList = results[11] || [];
+				state.admin.adminsList = results[12] || [];
 			}
 		}
 		else if (page === 'mining' && state.token) {
@@ -1943,6 +2040,7 @@ async function refreshMining() {
 		state.miningPollTimer = null;
 		return;
 	}
+	if (state.modal) return;
 	try {
 		state.mining = await api('mining/current');
 		renderMining(true);
@@ -1960,6 +2058,7 @@ async function refreshHomeLiveFeed() {
 		state.homeRefreshTimer = null;
 		return;
 	}
+	if (state.modal) return;
 	try {
 		const home = await api(state.token ? 'home' : 'home-public');
 		state.home = { ...state.home, ...home };
@@ -1985,7 +2084,17 @@ function startHomeRefresh() {
 	clearInterval(state.homeRefreshTimer);
 	state.homeRefreshTimer = setInterval(refreshHomeLiveFeed, 6000);
 }
-async function loadProfile() { if (!state.token) return; try { state.profile = await api('me'); } catch { clearSession(); } }
+async function loadProfile() { if (!state.token) return; try { state.profile = await api('me'); adoptProfileCurrency(); } catch { clearSession(); } }
+function adoptProfileCurrency() {
+	const saved = state.profile?.display_currency;
+	if (saved && SUPPORTED_CURRENCIES.includes(saved)) {
+		state.selectedCurrency = saved;
+		localStorage.setItem('dpx-currency', saved);
+	} else if (state.token && state.selectedCurrency) {
+		api('account/currency', { method: 'PUT', body: JSON.stringify({ currency: state.selectedCurrency }) }).then(() => { if (state.profile) state.profile.display_currency = state.selectedCurrency; }).catch(() => { });
+	}
+	updateCurrencyBadge();
+}
 function clearSession() { state.token = null; state.profile = null; state.home = null; sessionStorage.removeItem('dp_token'); updateIdentity(); }
 function toast(message) { const element = $('#toast'); element.textContent = message; element.classList.add('is-visible'); clearTimeout(toast.timer); toast.timer = setTimeout(() => element.classList.remove('is-visible'), 3300); }
 function showModal(content, kind) {
@@ -1995,6 +2104,57 @@ function showModal(content, kind) {
 	$('#modal-backdrop').hidden = false;
 }
 function closeModal() { $('#modal-backdrop').hidden = true; $('#modal-content').innerHTML = ''; state.modal = null; }
+
+function showCurrencyModal(reason = 'first') {
+	const current = hasChosenCurrency() ? activeCurrency() : null;
+	const rates = state.currencyRates;
+	const options = SUPPORTED_CURRENCIES.map((code) => {
+		const meta = CURRENCY_META[code];
+		const detail = code === 'USD' ? 'Default currency · all prices are set in USD' : code === 'EUR' ? `1 USD = €${amount(rates.EUR, 4)}` : `1 USD = ${amount(rates.UGX, 0)} UGX`;
+		return `<button type="button" class="payment-method-option${current === code ? ' is-selected' : ''}" data-action="select-currency" data-currency="${code}" style="display:flex;justify-content:space-between;align-items:center;width:100%;padding:12px 14px;text-align:left;"><span><strong style="font-size:14px;">${meta.symbol === 'UGX' ? 'UGX' : meta.symbol} ${code}</strong><small style="display:block;color:var(--muted);margin-top:2px;">${safe(meta.name)} · ${safe(detail)}</small></span>${current === code ? '<span class="tag tag-good">Selected</span>' : ''}</button>`;
+	}).join('');
+	showModal(`<p class="eyebrow">${reason === 'first' ? 'Welcome to DigiPowerX' : 'Currency'}</p><h2 id="modal-title">Choose your preferred currency</h2><p class="modal-intro">All prices are set in USD. Pick the currency you want to see and use — amounts are converted at the official DigiPowerX rates. You can change this any time.</p><div class="form-stack" style="gap:10px;">${options}</div>`, 'currency-choice');
+}
+
+async function chooseCurrency(code) {
+	const c = String(code || '').toUpperCase();
+	if (!SUPPORTED_CURRENCIES.includes(c)) return;
+	state.selectedCurrency = c;
+	localStorage.setItem('dpx-currency', c);
+	state.stakeInputCurrency = null;
+	if (state.token) {
+		try {
+			await api('account/currency', { method: 'PUT', body: JSON.stringify({ currency: c }) });
+			if (state.profile) state.profile.display_currency = c;
+		} catch (error) {
+			toast(error.message);
+		}
+	}
+	updateCurrencyBadge();
+	closeModal();
+	toast(`Currency set to ${c}.`);
+	if (state.page === 'mining' || state.page === 'admin') await loadPage(state.page);
+	else render();
+}
+
+async function loadCurrencyRates() {
+	try {
+		syncCurrencyRates(await api('currencies'));
+	} catch (error) {
+		console.error('Unable to load currency rates.', error);
+	}
+}
+
+// First action for any visitor: ask for a preferred currency before anything else can be clicked.
+document.addEventListener('click', (event) => {
+	if (hasChosenCurrency()) return;
+	if (event.target.closest('#modal-backdrop')) return;
+	if (event.target.closest('[data-action="toggle-theme"]')) return;
+	event.preventDefault();
+	event.stopPropagation();
+	event.stopImmediatePropagation();
+	showCurrencyModal('first');
+}, true);
 
 function authForm(mode = 'login', prefillInviteCode = '') {
 	const registering = mode === 'register';
@@ -2008,11 +2168,14 @@ function actionForm(action, options = {}) {
 			title: options.productName ? `Pay for ${safe(options.productName)}` : 'Deposit funds',
 			intro: 'Send the exact amount to the provider number or wallet below, then enter your transaction ID. Your account is credited once matched.',
 			fields: (() => {
-				const methods = (options.methods && options.methods.length) ? options.methods : [
+				const allMethods = (options.methods && options.methods.length) ? options.methods : [
 					{ key: 'mtn', name: 'MTN Mobile Money', number: '0770000000', account_name: 'DigiPowerX', currency: 'UGX' },
 					{ key: 'airtel', name: 'Airtel Money', number: '0750000000', account_name: 'DigiPowerX', currency: 'UGX' },
 					{ key: 'trc20', name: 'USDT (TRC20)', number: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', account_name: 'DigiPowerX USDT Wallet', currency: 'USDT' },
 				];
+				const cur = activeCurrency();
+				const filtered = allMethods.filter((m) => (cur === 'UGX' ? ['mtn', 'airtel'].includes(m.key) : m.key === 'trc20'));
+				const methods = filtered.length ? filtered : allMethods;
 				const first = methods[0];
 				const selectedMethod = methods.find((method) => method.key === state.depositPaymentMethod) || first;
 				state.depositPaymentMethod = selectedMethod.key;
@@ -2022,15 +2185,42 @@ function actionForm(action, options = {}) {
 					`<div style="display:flex; justify-content:space-between; align-items:center;"><span style="color:var(--muted); font-size:10px;">Number / Wallet:</span><div style="display:flex; align-items:center; gap:6px;"><code id="deposit-number-label" style="color:var(--lime); font-size:10px; word-break:break-all;">${safe(selectedMethod.number)}</code><button type="button" class="form-switch" style="padding:0; text-decoration:underline; cursor:pointer;" id="deposit-copy-number">Copy</button></div></div>` +
 					`<div style="display:flex; justify-content:space-between; align-items:center;"><span style="color:var(--muted); font-size:10px;">Account name:</span><strong id="deposit-account-label" style="color:var(--ink); font-size:11px;">${safe(selectedMethod.account_name || 'DigiPowerX')}</strong></div>` +
 					`</div>` +
-					`<label class="form-field">2. Amount (${safe(options.currency || 'UGX')})<input name="amount" type="number" id="deposit-amount" min="${safe(options.min || 5000)}" value="${safe(options.amount || '')}" step="any" placeholder="Minimum 5,000 UGX" required></label>` +
+					`<label class="form-field">2. Amount (${safe(activeCurrency())})<input name="amount" type="number" id="deposit-amount" min="${safe(moneyInput(options.min || 5))}" value="${safe(options.amount || '')}" step="any" placeholder="Minimum ${safe(money(options.min || 5))}" autocomplete="off" required></label>` +
 					`<label class="form-field">3. Transaction ID / Reference<input name="transaction_id" id="deposit-txid" required minlength="4" maxlength="120" placeholder="Enter reference from SMS or TX hash" autocomplete="off"></label>` +
 					`<label class="form-check" style="margin-top:4px;"><input type="checkbox" name="confirmed" required><span>I confirm that I have sent the exact amount to the provided number / wallet.</span></label>`;
 			})(),
 			submit: 'Submit deposit',
 		},
-		withdraw: { title: 'Request withdrawal', intro: `Minimum ${amount(options.min || 5000)} UGX · ${safe(options.fee_pct || '0')}% fee. Payout is processed manually to your Mobile Money account.`, fields: `<label class="form-field">Wallet<select name="wallet"><option value="commission">Commission · ${amount(options.available?.commission)} UGX</option><option value="invest">Invest · ${amount(options.available?.invest)} UGX</option></select></label><label class="form-field">Payout provider<select name="payout_method"><option value="mtn">MTN Mobile Money</option><option value="airtel">Airtel Money</option></select></label><label class="form-field">Mobile Money phone number<input name="phone" type="tel" value="${safe(options.phone || state.profile?.phone || '')}" placeholder="e.g. 0770000000" required></label><label class="form-field">Amount (UGX)<input name="amount" type="number" min="${safe(options.min || 5000)}" step="1000" placeholder="Minimum 5,000 UGX" required></label><label class="form-field">Security PIN<input name="pin" type="password" inputmode="numeric" maxlength="6" required></label>${state.profile?.totp_enabled ? '<label class="form-field">Authenticator code<input name="totp_code" inputmode="numeric" maxlength="8" required></label>' : ''}`, submit: 'Submit withdrawal' },
-		transfer: { title: 'Transfer between wallets', intro: 'Move eligible funds between your own wallets in UGX. Locked principal cannot be transferred.', fields: `<label class="form-field">From<select name="from"><option value="commission">Commission</option><option value="invest">Invest</option></select></label><label class="form-field">To<select name="to"><option value="invest">Invest</option><option value="commission">Commission</option></select></label><label class="form-field">Amount (UGX)<input name="amount" type="number" min="1000" step="100" required></label><label class="form-field">Security PIN<input name="pin" type="password" inputmode="numeric" maxlength="6" required></label>${state.profile?.totp_enabled ? '<label class="form-field">Authenticator code<input name="totp_code" inputmode="numeric" maxlength="8" required></label>' : ''}`, submit: 'Transfer funds' },
-		'set-pin': { title: 'Set security PIN', intro: 'Create a six-digit PIN to protect sensitive wallet actions.', fields: `<label class="form-field">Account password<input name="password" type="password" required></label><label class="form-field">New PIN<input name="new_pin" type="password" inputmode="numeric" minlength="6" maxlength="6" required></label>${state.profile?.has_pin ? '<label class="form-field">Current PIN<input name="current_pin" type="password" inputmode="numeric" maxlength="6" required></label>' : ''}${state.profile?.has_pin && state.profile?.totp_enabled ? '<label class="form-field">Authenticator code<input name="totp_code" inputmode="numeric" maxlength="8" required></label>' : ''}`, submit: 'Save PIN' },
+		withdraw: (() => {
+			const cur = activeCurrency();
+			const isUgx = cur === 'UGX';
+			const providerOptions = isUgx
+				? '<option value="mtn">MTN Mobile Money</option><option value="airtel">Airtel Money</option>'
+				: '<option value="trc20">USDT (TRC20)</option>';
+			const destinationField = isUgx
+				? `<label class="form-field">Mobile Money phone number<input id="withdraw-phone" name="phone" type="tel" value="${safe(options.phone || state.profile?.phone || '')}" placeholder="e.g. 0770000000" autocomplete="off" required></label>`
+				: `<label class="form-field">USDT (TRC20) Wallet Address<input id="withdraw-address" name="address" type="text" placeholder="Enter your TRC20 wallet address" autocomplete="off" required></label>`;
+			const payoutDesc = isUgx ? 'Mobile Money account' : 'USDT (TRC20) wallet';
+			return {
+				title: 'Request withdrawal',
+				intro: `Minimum ${money(options.min || 5)} · ${safe(options.fee_pct || '0')}% fee. Amounts are in ${safe(cur)}. Payout is processed manually to your ${payoutDesc}.`,
+				fields: `<label class="form-field">Wallet<select id="withdraw-wallet" name="wallet"><option value="commission">Commission · ${money(options.available?.commission)}</option><option value="invest">Invest · ${money(options.available?.invest)}</option></select></label><label class="form-field">Payout provider<select id="withdraw-payout-method" name="payout_method">${providerOptions}</select></label>${destinationField}<label class="form-field">Amount (${safe(cur)})<input id="withdraw-amount" name="amount" type="number" min="${safe(moneyInput(options.min || 5))}" step="any" placeholder="Minimum ${safe(money(options.min || 5))}" autocomplete="off" required></label><label class="form-field">Security PIN<input id="withdraw-pin" name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" required></label>${state.profile?.totp_enabled ? '<label class="form-field">Authenticator code<input id="withdraw-totp" name="totp_code" inputmode="numeric" maxlength="8" autocomplete="one-time-code" required></label>' : ''}`,
+				submit: 'Submit withdrawal',
+			};
+		})(),
+		transfer: { title: 'Transfer between wallets', intro: `Move eligible funds between your own wallets. Amounts are in ${safe(activeCurrency())}. Locked principal cannot be transferred.`, fields: `<label class="form-field">From<select name="from"><option value="commission">Commission</option><option value="invest">Invest</option></select></label><label class="form-field">To<select name="to"><option value="invest">Invest</option><option value="commission">Commission</option></select></label><label class="form-field">Amount (${safe(activeCurrency())})<input name="amount" type="number" min="0.01" step="any" required></label><label class="form-field">Security PIN<input name="pin" type="password" inputmode="numeric" maxlength="6" required></label>${state.profile?.totp_enabled ? '<label class="form-field">Authenticator code<input name="totp_code" inputmode="numeric" maxlength="8" required></label>' : ''}`, submit: 'Transfer funds' },
+		'set-pin': (() => {
+			const hasPin = Boolean(state.profile?.has_pin);
+			const totp = Boolean(hasPin && state.profile?.totp_enabled);
+			return {
+				title: hasPin ? 'Change security PIN' : 'Set security PIN',
+				intro: hasPin
+					? 'Enter your current PIN, then choose and confirm a new six-digit PIN.'
+					: 'Create and confirm a six-digit PIN to protect sensitive wallet actions.',
+				fields: `${hasPin ? '<label class="form-field">Current PIN<input name="current_pin" type="password" inputmode="numeric" minlength="6" maxlength="6" autocomplete="off" required></label>' : ''}<label class="form-field">New PIN<input name="new_pin" type="password" inputmode="numeric" minlength="6" maxlength="6" autocomplete="new-password" required></label><label class="form-field">Confirm new PIN<input name="new_pin_confirmation" type="password" inputmode="numeric" minlength="6" maxlength="6" autocomplete="new-password" required></label><label class="form-field">Account password<input name="password" type="password" autocomplete="current-password" required></label>${totp ? '<label class="form-field">Authenticator code<input name="totp_code" inputmode="numeric" maxlength="8" autocomplete="one-time-code" required></label>' : ''}`,
+				submit: 'Save PIN',
+			};
+		})(),
 		password: { title: 'Change password', intro: 'Use a unique password with at least eight characters.', fields: `<label class="form-field">Current password<input name="current_password" type="password" required></label><label class="form-field">New password<input name="password" type="password" minlength="8" required></label><label class="form-field">Confirm new password<input name="password_confirmation" type="password" minlength="8" required></label>${state.profile?.totp_enabled ? '<label class="form-field">Authenticator code<input name="totp_code" inputmode="numeric" maxlength="8" required></label>' : ''}`, submit: 'Update password' },
 	};
 	const config = forms[action];
@@ -2104,13 +2294,13 @@ function forexConvertModal() {
 
 async function loadStatementsModal(page = 1) {
 	const result = await api(`statements?page=${page}`);
-	const rows = (result.data || []).map((row) => `<div class="list-row"><span>${safe(row.created_at || '')}</span><strong>${safe(row.type || 'Activity')}</strong><span>${amount(row.amount)} UGX</span><span>${safe(row.wallet || '')}</span></div>`).join('');
+	const rows = (result.data || []).map((row) => `<div class="list-row"><span>${safe(row.created_at || '')}</span><strong>${safe(row.type || 'Activity')}</strong><span>${money(row.amount)}</span><span>${safe(row.wallet || '')}</span></div>`).join('');
 	showModal(`<p class="eyebrow">Wallet activity</p><h2 id="modal-title">Statements</h2><p class="modal-intro">Your ledger entries.</p><section class="panel list-panel">${rows || emptyPanel('No transactions yet.')}</section>${renderPagination(result, 'modal-statements-page')}`, 'statements');
 }
 
 async function loadCommissionsModal(page = 1) {
 	const result = await api(`team/commissions?page=${page}`);
-	const rows = (result.data || []).map((row) => `<div class="list-row"><span>${safe(row.created_at || '')}</span><strong>Referral commission</strong><span>${amount(row.amount)} UGX</span><span>${safe(row.wallet || '')}</span></div>`).join('');
+	const rows = (result.data || []).map((row) => `<div class="list-row"><span>${safe(row.created_at || '')}</span><strong>Referral commission</strong><span>${money(row.amount)}</span><span>${safe(row.wallet || '')}</span></div>`).join('');
 	showModal(`<p class="eyebrow">Referral earnings</p><h2 id="modal-title">Commissions</h2><p class="modal-intro">Commissions credited from confirmed activity.</p><section class="panel list-panel">${rows || emptyPanel('No commissions yet.')}</section>${renderPagination(result, 'modal-commissions-page')}`, 'commissions');
 }
 
@@ -2122,13 +2312,13 @@ async function loadNotificationsModal(page = 1) {
 
 async function loadDepositsHistoryModal(page = 1) {
 	const result = await api(`deposits?page=${page}`);
-	const rows = (result.data || []).map((d) => `<div class="list-row"><span>${safe(d.created_at || '')}</span><strong>${amount(d.amount)} UGX</strong><span>TX: ${safe(d.txid || 'Pending')}</span><span><b class="tag ${d.status === 'confirmed' ? 'tag-good' : d.status === 'rejected' ? 'danger-button' : ''}">${safe(d.status)}</b></span></div>`).join('');
+	const rows = (result.data || []).map((d) => `<div class="list-row"><span>${safe(d.created_at || '')}</span><strong>${money(d.amount)}</strong><span>TX: ${safe(d.txid || 'Pending')}</span><span><b class="tag ${d.status === 'confirmed' ? 'tag-good' : d.status === 'rejected' ? 'danger-button' : ''}">${safe(d.status)}</b></span></div>`).join('');
 	showModal(`<p class="eyebrow">Wallet history</p><h2 id="modal-title">Deposit History</h2><p class="modal-intro">Your submitted deposits and approvals.</p><section class="panel list-panel">${rows || emptyPanel('No deposits recorded.')}</section>${renderPagination(result, 'modal-deposits-page')}`, 'deposits-history');
 }
 
 async function loadWithdrawalsHistoryModal(page = 1) {
 	const result = await api(`withdrawals?page=${page}`);
-	const rows = (result.data || []).map((w) => `<div class="list-row"><span>${safe(w.created_at || '')}</span><strong>${amount(w.amount)} UGX</strong><span>Net: ${amount(w.net_amount)} UGX</span><span><b class="tag ${w.status === 'completed' ? 'tag-good' : w.status === 'rejected' ? 'danger-button' : ''}">${safe(w.status)}</b></span></div>`).join('');
+	const rows = (result.data || []).map((w) => `<div class="list-row"><span>${safe(w.created_at || '')}</span><strong>${money(w.amount)}</strong><span>Net: ${money(w.net_amount)}</span><span><b class="tag ${w.status === 'completed' ? 'tag-good' : w.status === 'rejected' ? 'danger-button' : ''}">${safe(w.status)}</b></span></div>`).join('');
 	showModal(`<p class="eyebrow">Wallet history</p><h2 id="modal-title">Withdrawal History</h2><p class="modal-intro">Your payout requests and status.</p><section class="panel list-panel">${rows || emptyPanel('No withdrawals recorded.')}</section>${renderPagination(result, 'modal-withdrawals-page')}`, 'withdrawals-history');
 }
 
@@ -2183,9 +2373,10 @@ async function submitAuth(form) {
 	button.disabled = true; errorElement.textContent = '';
 	try {
 		let response;
-		if (mode === 'register') response = await api('auth/register', { method: 'POST', body: JSON.stringify({ email: data.identifier.includes('@') ? data.identifier : null, phone: data.identifier.includes('@') ? null : data.identifier, password: data.password, password_confirmation: data.password_confirmation, invite_code: data.invite_code || null, accept_terms: data.accept_terms === 'on' ? 1 : 0, accept_risk: data.accept_terms === 'on' ? 1 : 0 }) });
-		else response = await api('auth/login', { method: 'POST', body: JSON.stringify({ identifier: data.identifier, password: data.password, totp_code: data.totp_code || null }) });
+		if (mode === 'register') response = await api('auth/register', { method: 'POST', body: JSON.stringify({ email: data.identifier.includes('@') ? data.identifier : null, phone: data.identifier.includes('@') ? null : data.identifier, password: data.password, password_confirmation: data.password_confirmation, invite_code: data.invite_code || null, display_currency: activeCurrency(), accept_terms: data.accept_terms === 'on' ? 1 : 0, accept_risk: data.accept_terms === 'on' ? 1 : 0 }) });
+		else response = await api('auth/login', { method: 'POST', body: JSON.stringify({ identifier: data.identifier, password: data.password, totp_code: data.totp_code || null, display_currency: hasChosenCurrency() ? activeCurrency() : null }) });
 		state.token = response.token; sessionStorage.setItem('dp_token', response.token); state.profile = response.user;
+		adoptProfileCurrency();
 		if (mode === 'register' && window.location.hash.startsWith('#/reg')) {
 			window.history.replaceState(null, '', window.location.pathname + window.location.search);
 		}
@@ -2203,15 +2394,17 @@ async function submitAction(form) {
 	try {
 		let result;
 		if (action === 'deposit') {
-			result = await api('deposits', { method: 'POST', body: JSON.stringify(data) });
+			result = await api('deposits', { method: 'POST', body: JSON.stringify({ ...data, currency: activeCurrency() }) });
 			toast('Deposit submitted. A manager will match the transaction and credit your account.');
 			closeModal();
 			await loadPage(state.page);
 			return;
 		}
-		if (action === 'withdraw') result = await api('withdrawals', { method: 'POST', body: JSON.stringify(data) });
-		else if (action === 'transfer') result = await api('transfer', { method: 'POST', body: JSON.stringify(data) });
+		if (action === 'withdraw') result = await api('withdrawals', { method: 'POST', body: JSON.stringify({ ...data, currency: activeCurrency() }) });
+		else if (action === 'transfer') result = await api('transfer', { method: 'POST', body: JSON.stringify({ ...data, currency: activeCurrency() }) });
 		else if (action === 'set-pin') {
+			if (!/^\d{6}$/.test(data.new_pin || '')) throw new Error('New PIN must be exactly 6 digits.');
+			if (data.new_pin !== data.new_pin_confirmation) throw new Error('New PIN and confirmation do not match.');
 			result = await api('account/pin', { method: 'POST', body: JSON.stringify(data) });
 			if (state.profile) state.profile.has_pin = true;
 		}
@@ -2256,7 +2449,7 @@ document.addEventListener('click', async (event) => {
 		await loadPage('mining');
 		return;
 	}
-	const button = event.target.closest('[data-action]');
+	const button = event.target.closest('[data-action]:not(form)');
 	if (!button) return;
 	const action = button.dataset.action;
 	try {
@@ -2280,6 +2473,12 @@ document.addEventListener('click', async (event) => {
 			}
 		}
 		else if (action === 'toggle-theme') toggleTheme();
+		else if (action === 'choose-currency') showCurrencyModal('change');
+		else if (action === 'select-currency') await chooseCurrency(button.dataset.currency);
+		else if (action === 'edit-currency-rates') {
+			const rates = state.admin?.currencyRates || state.currencyRates;
+			showModal(`<p class="eyebrow">Currency conversion</p><h2 id="modal-title">Set conversion rates</h2><p class="modal-intro">All prices and wallets are stored in USD. Enter how much of each currency equals <strong>1 USD</strong>. Customers who pick EUR or UGX see and pay amounts converted at these rates.</p><form class="form-stack" id="currency-rates-form"><label class="form-field">1 USD = how many EUR?<input name="EUR" type="number" min="0.000001" step="any" value="${safe(rates?.EUR ?? 0.92)}" required></label><label class="form-field">1 USD = how many UGX?<input name="UGX" type="number" min="0.000001" step="any" value="${safe(rates?.UGX ?? 3750)}" required></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Save conversion rates</button></form>`, 'currency-rates');
+		}
 		else if (action === 'auth-switch') authForm($('#auth-form')?.dataset.mode === 'login' ? 'register' : 'login');
 		else if (action === 'close-modal') closeModal();
 		else if (action === 'toggle-balance') { state.hiddenBalance = !state.hiddenBalance; renderHome(); }
@@ -2288,16 +2487,17 @@ document.addEventListener('click', async (event) => {
 			if (!state.token) { authForm(); return; }
 			const product = state.products.find((item) => String(item.id) === button.dataset.productId);
 			const options = await api('deposit/options');
-			const methods = (options.methods || []).filter((method) => ['mtn', 'airtel'].includes(method.key));
-			if (methods.length !== 2) throw new Error('MTN and Airtel payment options are not both available. Please contact support.');
+			const cur = activeCurrency();
+			const methods = (options.methods || []).filter((method) => (cur === 'UGX' ? ['mtn', 'airtel'].includes(method.key) : method.key === 'trc20'));
+			if (!methods.length) throw new Error(`No ${cur} payment options are configured. Please contact support.`);
 			const methodOptions = methods.map((method) => `<option value="${safe(method.key)}" data-number="${safe(method.number)}">${safe(method.name)}</option>`).join('');
-			showModal(`<p class="eyebrow">Product payment · ${amount(product?.cost_price)} UGX</p><h2 id="modal-title">Buy ${safe(product?.name || 'product')}</h2><p class="modal-intro">Choose MTN or Airtel. Your product starts earning after an administrator verifies your payment.</p><form class="form-stack" id="product-purchase-form" data-product-id="${safe(button.dataset.productId)}"><label class="form-field">Payment option<select name="payment_source" id="product-payment-source" required><option value="">Choose MTN or Airtel</option>${methodOptions}<option value="invest">Invest wallet</option><option value="commission">Commission wallet</option></select></label><label class="form-field payment-number-field" id="product-payment-number-field" hidden>Payment number<input id="product-payment-number" type="text" readonly placeholder="Choose MTN or Airtel above"></label><label class="form-field" id="product-transaction-field" hidden>Transaction ID<input name="transaction_id" id="product-transaction-id" maxlength="120" autocomplete="off"></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Submit purchase for approval</button></form>`, 'product-purchase');
+			showModal(`<p class="eyebrow">Product payment · ${money(product?.cost_price)}</p><h2 id="modal-title">Buy ${safe(product?.name || 'product')}</h2><p class="modal-intro">Choose a payment option and send exactly <strong>${money(product?.cost_price)}</strong>, or pay from your wallet. Your product starts earning after an administrator verifies your payment.</p><form class="form-stack" id="product-purchase-form" data-product-id="${safe(button.dataset.productId)}"><label class="form-field">Payment option<select name="payment_source" id="product-payment-source" required><option value="">Choose payment option</option>${methodOptions}<option value="invest">Invest wallet</option><option value="commission">Commission wallet</option></select></label><label class="form-field payment-number-field" id="product-payment-number-field" hidden>Payment number / wallet<input id="product-payment-number" type="text" readonly placeholder="Choose payment option above"></label><label class="form-field" id="product-transaction-field" hidden>Transaction ID<input name="transaction_id" id="product-transaction-id" maxlength="120" autocomplete="off"></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Submit purchase for approval</button></form>`, 'product-purchase');
 		}
 		else if (action === 'vip-purchase') showModal(`<p class="eyebrow">VIP qualification</p><h2 id="modal-title">Apply for ${safe(state.vip?.packages?.find((pkg) => String(pkg.id) === button.dataset.levelId)?.name || 'VIP')}</h2><p class="modal-intro">Your active product and qualified team are checked before payment. Wallet payments activate immediately; manual payments wait for admin review.</p><form class="form-stack" id="vip-purchase-form" data-level-id="${safe(button.dataset.levelId)}"><label class="form-field">Payment source<select name="payment_source"><option value="manual">Manual external payment</option><option value="invest">Invest wallet</option><option value="commission">Commission wallet</option></select></label><label class="form-field">Transaction ID (manual only)<input name="transaction_id" maxlength="120"></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Submit VIP application</button></form>`, 'vip-purchase');
 		else if (action === 'product-cashout') {
 			const options = await api('withdraw/options');
 			const available = Number(button.dataset.available || 0);
-			const minWithdrawal = Number(options.min || 5000);
+			const minWithdrawal = Number(options.min || 5);
 			const canWithdraw = available >= minWithdrawal;
 			const savedPayoutDetails = readProductPayoutDetails();
 			const savedProviderName = savedPayoutDetails?.payout_method === 'mtn' ? 'MTN Mobile Money' : 'Airtel Money';
@@ -2305,9 +2505,9 @@ document.addEventListener('click', async (event) => {
 				? `<label class="form-field">Saved payout details<select name="saved_payout_details" id="product-saved-payout-details"><option value="">Enter details manually</option><option value="saved">${safe(`${savedProviderName} · ${savedPayoutDetails.phone} · ${savedPayoutDetails.account_name}`)}</option></select></label>`
 				: '';
 			const availabilityMessage = canWithdraw
-				? `Available: ${amount(available)} UGX · Minimum: ${amount(minWithdrawal)} UGX · ${safe(options.fee_pct || '0')}% fee.`
-				: `At least ${amount(minWithdrawal)} UGX in product earnings is required to withdraw.`;
-			showModal(`<p class="eyebrow">Product earnings</p><h2 id="modal-title">Withdraw funds</h2><p class="modal-intro">Enter the amount you want to withdraw; it can be less than your available earnings. The administrator will send approved funds to the Mobile Money number below.</p><p class="form-note">${availabilityMessage}</p><form class="form-stack" id="product-cashout-form" data-purchase-id="${safe(button.dataset.purchaseId)}">${savedDetailsField}<label class="form-field">Amount to withdraw (UGX)<input name="amount" type="number" min="${safe(minWithdrawal)}" max="${safe(available)}" step="1" placeholder="Enter the amount you want to withdraw" required></label><label class="form-field">Payout provider<select name="payout_method" required><option value="">Choose MTN or Airtel</option><option value="mtn">MTN Mobile Money</option><option value="airtel">Airtel Money</option></select></label><label class="form-field">Mobile Money number where the administrator should send your money<input name="phone" type="tel" autocomplete="tel" placeholder="e.g. 0770000000 or +256..." required></label><label class="form-field">Account holder name on that number<input name="account_name" type="text" autocomplete="name" maxlength="80" placeholder="Enter the name registered to this number" required></label><label class="form-check"><input name="remember_payout_details" type="checkbox"><span>Remember provider, number and name on this device. The amount is never saved.</span></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit" ${canWithdraw ? '' : 'disabled'}>Request withdrawal</button></form>`, 'product-cashout');
+				? `Available: ${money(available)} · Minimum: ${money(minWithdrawal)} · ${safe(options.fee_pct || '0')}% fee.`
+				: `At least ${money(minWithdrawal)} in product earnings is required to withdraw.`;
+			showModal(`<p class="eyebrow">Product earnings</p><h2 id="modal-title">Withdraw funds</h2><p class="modal-intro">Enter the amount you want to withdraw; it can be less than your available earnings. The administrator will send approved funds to the Mobile Money number below.</p><p class="form-note">${availabilityMessage}</p><form class="form-stack" id="product-cashout-form" data-purchase-id="${safe(button.dataset.purchaseId)}">${savedDetailsField}<label class="form-field">Amount to withdraw (${safe(activeCurrency())})<input name="amount" type="number" min="${safe(moneyInput(minWithdrawal))}" step="any" placeholder="Enter the amount you want to withdraw" required></label><label class="form-field">Payout provider<select name="payout_method" required><option value="">Choose MTN or Airtel</option><option value="mtn">MTN Mobile Money</option><option value="airtel">Airtel Money</option></select></label><label class="form-field">Mobile Money number where the administrator should send your money<input name="phone" type="tel" autocomplete="tel" placeholder="e.g. 0770000000 or +256..." required></label><label class="form-field">Account holder name on that number<input name="account_name" type="text" autocomplete="name" maxlength="80" placeholder="Enter the name registered to this number" required></label><label class="form-check"><input name="remember_payout_details" type="checkbox"><span>Remember provider, number and name on this device. The amount is never saved.</span></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit" ${canWithdraw ? '' : 'disabled'}>Request withdrawal</button></form>`, 'product-cashout');
 		}
 		else if (action === 'vip') await loadPage('vip');
 		else if (action === 'invite') await loadPage('team');
@@ -2352,8 +2552,8 @@ document.addEventListener('click', async (event) => {
 				<form class="form-stack" id="product-manage-form">
 					<label class="form-field">Equipment Name<input name="name" placeholder="e.g. Platinum Miner" required maxlength="120"></label>
 					<label class="form-field">Unique Code<input name="code" placeholder="e.g. PLATINUM" required maxlength="50" style="text-transform:uppercase;"></label>
-					<label class="form-field">Price (UGX)<input name="cost_price" type="number" step="1" min="1" placeholder="e.g. 150000" required></label>
-					<label class="form-field">Daily Income (UGX)<input name="daily_income" type="number" step="any" min="0" placeholder="e.g. 4500" required></label>
+					<label class="form-field">Price (USD)<input name="cost_price" type="number" step="any" min="0.01" placeholder="e.g. 40" required></label>
+					<label class="form-field">Daily Income (USD)<input name="daily_income" type="number" step="any" min="0" placeholder="e.g. 1.2" required></label>
 					<label class="form-field">Duration (Days)<input name="duration_days" type="number" min="1" max="3650" value="30" placeholder="e.g. 30"></label>
 					<label class="form-field">Image URL / Path<input name="image_path" value="/images/products/mining/bronze.webp" placeholder="/images/products/mining/bronze.webp"></label>
 					<label class="form-field">Tagline<input name="tagline" value="Indicative earnings only; all product activation is manually reviewed."></label>
@@ -2375,8 +2575,8 @@ document.addEventListener('click', async (event) => {
 				<form class="form-stack" id="product-manage-form" data-product-id="${safe(product.id)}">
 					<label class="form-field">Equipment Name<input name="name" value="${safe(product.name)}" required maxlength="120"></label>
 					<label class="form-field">Unique Code<input name="code" value="${safe(product.code)}" required maxlength="50" style="text-transform:uppercase;"></label>
-					<label class="form-field">Price (UGX)<input name="cost_price" type="number" step="1" min="1" value="${safe(product.cost_price)}" required></label>
-					<label class="form-field">Daily Income (UGX)<input name="daily_income" type="number" step="any" min="0" value="${safe(product.daily_income)}" required></label>
+					<label class="form-field">Price (USD)<input name="cost_price" type="number" step="any" min="0.01" value="${safe(product.cost_price)}" required></label>
+					<label class="form-field">Daily Income (USD)<input name="daily_income" type="number" step="any" min="0" value="${safe(product.daily_income)}" required></label>
 					<label class="form-field">Duration (Days)<input name="duration_days" type="number" min="1" max="3650" value="${safe(product.duration_days || '')}" placeholder="Indefinite if empty"></label>
 					<label class="form-field">Image URL / Path<input name="image_path" value="${safe(product.image_path || '')}"></label>
 					<label class="form-field">Tagline<input name="tagline" value="${safe(product.tagline || '')}"></label>
@@ -2601,10 +2801,10 @@ document.addEventListener('click', async (event) => {
 		}
 		else if (action === 'stake-enter') {
 			const inp = $('#stake-amount-input');
-			const amountVal = inp?.value || '10';
+			const amountVal = inp?.value || moneyInput(10);
 			const side = button.dataset.side;
-			await api('mining/enter', { method: 'POST', body: JSON.stringify({ side, amount: amountVal }) });
-			toast(`Stake placed: ${amountVal} USDT on ${side.toUpperCase()}`);
+			await api('mining/enter', { method: 'POST', body: JSON.stringify({ side, currency: activeCurrency(), amount: amountVal }) });
+			toast(`Stake placed: ${amountVal} ${activeCurrency()} on ${side.toUpperCase()}`);
 			await loadPage('mining');
 		}
 		else if (action === 'stake-cashout') {
@@ -2616,7 +2816,7 @@ document.addEventListener('click', async (event) => {
 			showModal(`<p class="eyebrow">Age verification</p><h2 id="modal-title">Confirm 18+ to Play</h2><p class="modal-intro">Stake Rounds is a game of chance. You must be at least 18 years old to take part.</p><form class="form-stack" id="stake-confirm-adult-form"><label class="form-field">Date of Birth<input type="date" name="date_of_birth" required></label><label class="form-check"><input type="checkbox" name="accept" required><span>I confirm I am 18+ and accept the rules and risks.</span></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Confirm 18+</button></form>`, 'adult-confirm');
 		}
 		else if (action === 'stake-limit-modal') {
-			showModal(`<p class="eyebrow">Responsible gaming</p><h2 id="modal-title">Set Daily Stake Limit</h2><p class="modal-intro">Lowering limits applies immediately; raising limits applies after a 24-hour cooling-off period.</p><form class="form-stack" id="stake-limit-form"><label class="form-field">Daily limit (USDT)<input type="number" min="1" max="100000" step="1" name="daily_limit" value="${safe(state.mining?.limits?.daily_limit || 100)}" required></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Save Limit</button></form>`, 'stake-limit');
+			showModal(`<p class="eyebrow">Responsible gaming</p><h2 id="modal-title">Set Daily Stake Limit</h2><p class="modal-intro">Lowering limits applies immediately; raising limits applies after a 24-hour cooling-off period.</p><form class="form-stack" id="stake-limit-form"><label class="form-field">Daily limit (${safe(activeCurrency())})<input type="number" min="0.01" step="any" name="daily_limit" value="${safe(moneyInput(state.mining?.limits?.daily_limit || 100))}" required></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Save Limit</button></form>`, 'stake-limit');
 		}
 		else if (action === 'stake-exclude-modal') {
 			showModal(`<p class="eyebrow">Responsible gaming</p><h2 id="modal-title">Self-Exclusion</h2><p class="modal-intro">Excluding locks you out of Stake Rounds for the selected period. This cannot be shortened or cancelled.</p><form class="form-stack" id="stake-exclude-form"><label class="form-field">Exclusion Duration<select name="days"><option value="1">24 Hours</option><option value="7">7 Days</option><option value="30">30 Days</option><option value="90">90 Days</option><option value="180">180 Days</option><option value="365">365 Days</option></select></label>${state.profile?.has_pin ? '<label class="form-field">Security PIN<input name="pin" type="password" inputmode="numeric" maxlength="6" required></label>' : ''}<p class="form-note" data-form-error></p><button class="primary-button" style="background:#e55353;" type="submit">Confirm Self-Exclusion</button></form>`, 'stake-exclude');
@@ -2624,9 +2824,9 @@ document.addEventListener('click', async (event) => {
 		else if (action === 'stake-verify') {
 			const roundId = button.dataset.roundId;
 			const res = await api(`mining/rounds/${roundId}/verify`);
-			showModal(`<p class="eyebrow">Provably fair audit</p><h2 id="modal-title">Verify Round #${safe(res.id)}</h2><p class="modal-intro">Every round is deterministic and can be independently verified.</p><div class="result-box" style="text-align:left;font-size:11px;line-height:1.6;overflow:auto;max-height:280px;"><strong>Server Seed (revealed):</strong><br><code>${safe(res.server_seed)}</code><br><br><strong>Server Seed Hash:</strong><br><code>${safe(res.server_seed_hash)}</code><br><br><strong>Client Seed:</strong><br><code>${safe(res.client_seed)}</code><br><br><strong>End Reason:</strong> ${safe(res.end_reason)}<br><strong>House Take:</strong> ${amount(res.house_take)} USDT<br><br><strong>Algorithm:</strong><br><code>${safe(res.algorithm)}</code></div><button class="primary-button" style="margin-top:14px;" data-action="close-modal">Close</button>`, 'stake-verify');
+			showModal(`<p class="eyebrow">Provably fair audit</p><h2 id="modal-title">Verify Round #${safe(res.id)}</h2><p class="modal-intro">Every round is deterministic and can be independently verified.</p><div class="result-box" style="text-align:left;font-size:11px;line-height:1.6;overflow:auto;max-height:280px;"><strong>Server Seed (revealed):</strong><br><code>${safe(res.server_seed)}</code><br><br><strong>Server Seed Hash:</strong><br><code>${safe(res.server_seed_hash)}</code><br><br><strong>Client Seed:</strong><br><code>${safe(res.client_seed)}</code><br><br><strong>End Reason:</strong> ${safe(res.end_reason)}<br><strong>House Take:</strong> ${money(res.house_take)}<br><br><strong>Algorithm:</strong><br><code>${safe(res.algorithm)}</code></div><button class="primary-button" style="margin-top:14px;" data-action="close-modal">Close</button>`, 'stake-verify');
 		}
-		else if (action === 'claim') { const result = await api('mining/claim', { method: 'POST', body: JSON.stringify({}) }).catch(() => ({ claimed: 0 })); toast(`Claimed ${amount(result.claimed)} USDT.`); await loadPage('mining'); }
+		else if (action === 'claim') { const result = await api('mining/claim', { method: 'POST', body: JSON.stringify({}) }).catch(() => ({ claimed: 0 })); toast(`Claimed ${money(result.claimed)}.`); await loadPage('mining'); }
 		else if (action === 'forex-convert-modal') {
 			if (!state.forexRates) {
 				state.forexRates = await api('forex/rates').catch(() => null);
@@ -2874,7 +3074,7 @@ document.addEventListener('submit', async (event) => {
 	}
 	else if (form.id === 'stake-limit-form') {
 		event.preventDefault(); const button = $('button[type="submit"]', form); const errorElement = $('[data-form-error]', form); button.disabled = true;
-		try { const data = Object.fromEntries(new FormData(form).entries()); await api('mining/profile/limit', { method: 'POST', body: JSON.stringify({ daily_limit: data.daily_limit }) }); closeModal(); toast('Daily limit updated.'); await loadPage('mining'); }
+		try { const data = Object.fromEntries(new FormData(form).entries()); await api('mining/profile/limit', { method: 'POST', body: JSON.stringify({ daily_limit: data.daily_limit, currency: activeCurrency() }) }); closeModal(); toast('Daily limit updated.'); await loadPage('mining'); }
 		catch (error) { errorElement.textContent = error.message; }
 		finally { button.disabled = false; }
 	}
@@ -2918,7 +3118,7 @@ document.addEventListener('submit', async (event) => {
 				phone: form.elements.phone.value,
 				account_name: form.elements.account_name.value,
 			};
-			await api(`purchases/${form.dataset.purchaseId}/cash-out`, { method: 'POST', body: JSON.stringify({ amount: form.elements.amount.value, ...payoutDetails }) });
+			await api(`purchases/${form.dataset.purchaseId}/cash-out`, { method: 'POST', body: JSON.stringify({ amount: form.elements.amount.value, currency: activeCurrency(), ...payoutDetails }) });
 			let message = 'Withdrawal request submitted for admin approval.';
 			if (form.elements.remember_payout_details.checked) {
 				try {
@@ -2950,6 +3150,26 @@ document.addEventListener('submit', async (event) => {
 			closeModal();
 			toast(res.message || 'Conversion completed.');
 			await loadPage('mining');
+		} catch (error) {
+			errorElement.textContent = error.message;
+		} finally {
+			button.disabled = false;
+		}
+	}
+	else if (form.id === 'currency-rates-form') {
+		event.preventDefault();
+		const button = $('button[type="submit"]', form);
+		const errorElement = $('[data-form-error]', form);
+		button.disabled = true;
+		errorElement.textContent = '';
+		try {
+			const payload = Object.fromEntries(new FormData(form).entries());
+			const res = await api('admin/currency-rates', { method: 'PUT', body: JSON.stringify(payload) });
+			syncCurrencyRates(res);
+			if (state.admin) state.admin.currencyRates = res.rates;
+			closeModal();
+			toast('Currency conversion rates updated.');
+			await loadPage('admin');
 		} catch (error) {
 			errorElement.textContent = error.message;
 		} finally {
@@ -2988,7 +3208,7 @@ document.addEventListener('change', (event) => {
 		const transactionField = $('#product-transaction-field');
 		const paymentNumber = $('#product-payment-number');
 		const paymentNumberField = $('#product-payment-number-field');
-		const isMobileMoney = ['mtn', 'airtel'].includes(event.target.value);
+		const isMobileMoney = ['mtn', 'airtel', 'trc20'].includes(event.target.value);
 		if (transactionId) transactionId.required = isMobileMoney;
 		if (transactionField) transactionField.hidden = !isMobileMoney;
 		if (paymentNumberField) paymentNumberField.hidden = !isMobileMoney;
@@ -3076,5 +3296,5 @@ document.addEventListener('input', (event) => {
 	}
 });
 window.addEventListener('hashchange', openInviteRegistrationIfPresent);
-async function boot() { renderIcons(); updateThemeToggle(); await loadProfile(); await loadPage('home'); startHomeRefresh(); openInviteRegistrationIfPresent(); }
+async function boot() { renderIcons(); updateThemeToggle(); updateCurrencyBadge(); await Promise.all([loadProfile(), loadCurrencyRates()]); updateCurrencyBadge(); await loadPage('home'); startHomeRefresh(); openInviteRegistrationIfPresent(); if (!hasChosenCurrency()) showCurrencyModal('first'); }
 boot();

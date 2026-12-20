@@ -32,7 +32,11 @@ class AccountController extends Controller
 
     public function setPin(Request $r)
     {
-        $r->validate(['new_pin' => ['required', 'digits:6'], 'current_pin' => 'nullable|digits:6', 'password' => 'required']);
+        $r->validate([
+            'new_pin' => ['required', 'digits:6', 'confirmed'],
+            'current_pin' => 'nullable|digits:6',
+            'password' => 'required',
+        ]);
         $u = $r->user();
         if (! Hash::check($r->password, $u->password)) {
             throw ValidationException::withMessages(['password' => 'Incorrect password.']);

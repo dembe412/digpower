@@ -71,6 +71,7 @@
                 <button class="top-nav-item" data-page="me"><span data-icon="user"></span><span>Account</span></button>
             </nav>
             <div class="topbar-actions">
+                <button class="icon-button" id="currency-toggle" data-action="choose-currency" aria-label="Choose currency" title="Choose preferred currency (USD, EUR, UGX)" style="width:auto;padding:0 10px;font-size:11px;font-weight:700;letter-spacing:0.3px;"><span id="top-currency-label">$ USD</span></button>
                 <button class="icon-button" id="theme-toggle" data-action="toggle-theme" aria-label="Switch theme" title="Switch theme"><span data-icon="theme"></span></button>
                 <button class="icon-button" id="refresh-button" aria-label="Refresh dashboard" title="Refresh"><span data-icon="refresh"></span></button>
                 <button class="identity-button" data-action="auth"><span class="avatar avatar-small" id="top-avatar">G</span><span id="top-identity">Sign in</span></button>

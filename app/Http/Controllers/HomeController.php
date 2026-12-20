@@ -6,6 +6,7 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Models\Withdrawal;
 use App\Modules\StakeRounds\Models\Stake;
+use App\Services\CurrencyService;
 use App\Services\ForexService;
 use App\Services\PriceService;
 use App\Services\VipService;
@@ -14,7 +15,7 @@ use Illuminate\Http\Request;
 
 class HomeController extends Controller
 {
-    public function index(Request $r, WalletService $wallet, VipService $vip, PriceService $prices, ForexService $forex)
+    public function index(Request $r, WalletService $wallet, VipService $vip, PriceService $prices, ForexService $forex, CurrencyService $currency)
     {
         $u = $r->user();
         $isGuest = ! $u instanceof User;
@@ -36,7 +37,9 @@ class HomeController extends Controller
             'wallets' => [
                 'total_assets' => $isGuest ? '0' : $wallet->totalAssets($u),
                 'invest' => $isGuest ? '0' : (string) $u->invest_balance,
-                'commission' => $isGuest ? '0' : (string) $u->commission_balance,
+                'commission' => $isGuest ? '0' : $wallet->totalCommission($u),
+                'commission_balance' => $isGuest ? '0' : (string) $u->commission_balance,
+                'product_earnings' => $isGuest ? '0' : $wallet->availableProductEarnings($u),
                 'usd' => $isGuest ? '0' : (string) ($u->usd_balance ?? 0),
                 'eur' => $isGuest ? '0' : (string) ($u->eur_balance ?? 0),
             ],
@@ -47,6 +50,7 @@ class HomeController extends Controller
             'top_miners' => $this->topMiners(),
             'prices' => $prices->all(),
             'forex' => $forex->rates(),
+            'currencies' => $currency->publicPayload(),
             'risk_notice' => null,
         ]);
     }
@@ -119,9 +123,8 @@ class HomeController extends Controller
             $topWinUsdt = (float) $st->top_win;
             $multiplier = $st->peak_multiplier ? number_format((float) $st->peak_multiplier / 1000000, 2).'x' : '2.10x';
 
-            // Convert to UGX for leaderboard presentation (rate: ~3,800 UGX/USD)
-            $dailyUgx = round(max(15000, ($topWinUsdt > 0 ? $topWinUsdt : $stakedUsdt) * 3800), -3);
-            $totalMinedUgx = round(max(50000, ($payoutUsdt > 0 ? $payoutUsdt : $stakedUsdt * 1.5) * 3800), -3);
+            $dailyUsd = round(max(4.0, $topWinUsdt > 0 ? $topWinUsdt : $stakedUsdt), 2);
+            $totalMinedUsd = round(max(15.0, $payoutUsdt > 0 ? $payoutUsdt : $stakedUsdt * 1.5), 2);
             $hashrateTh = number_format(max(10.0, $stakedUsdt * 5), 1).' TH/s';
 
             $miners[] = [
@@ -132,8 +135,10 @@ class HomeController extends Controller
                 'avatar_variant' => ($st->user_id % 6) + 1,
                 'machine' => "{$sideLabel} Stake Round · {$multiplier}",
                 'hashrate' => $hashrateTh,
-                'daily_output' => number_format($dailyUgx, 0, '.', ',').' UGX',
-                'total_mined' => number_format($totalMinedUgx, 0, '.', ',').' UGX',
+                'daily_output_usd' => number_format($dailyUsd, 6, '.', ''),
+                'total_mined_usd' => number_format($totalMinedUsd, 6, '.', ''),
+                'daily_output' => number_format($dailyUsd, 2, '.', ',').' USD',
+                'total_mined' => number_format($totalMinedUsd, 2, '.', ',').' USD',
                 'status' => 'Mining Round',
             ];
         }
