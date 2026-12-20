@@ -10,6 +10,7 @@ use App\Modules\StakeRounds\Services\RoundEngine;
 use App\Modules\StakeRounds\Services\StakeService;
 use App\Services\CurrencyService;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 
 class StakeController extends Controller
 {
@@ -49,9 +50,30 @@ class StakeController extends Controller
     }
 
     /** Settled rounds with revealed seeds, so anyone can verify them. */
-    public function rounds()
+    public function rounds(Request $request): LengthAwarePaginator
     {
-        return StakeRound::whereIn('status', ['settled', 'void'])->latest('id')->paginate(20)->through(fn ($x) => $this->publicRound($x));
+        $validated = $request->validate([
+            'status' => 'sometimes|in:settled',
+        ]);
+        $settledOnly = ($validated['status'] ?? null) === 'settled';
+        $rounds = StakeRound::whereIn('status', ['settled', 'void'])->orderByDesc('id');
+
+        if ($settledOnly) {
+            $rounds->where('status', 'settled');
+        }
+
+        return $rounds->paginate($settledOnly ? 100 : 20)->through(function (StakeRound $round) use ($settledOnly): array {
+            $data = $this->publicRound($round);
+
+            if ($settledOnly) {
+                $data['tick_ms'] = $round->tick_ms;
+                $data['index_series_ppm'] = $round->end_tick === null
+                    ? []
+                    : $this->engine->series($round, (int) $round->end_tick);
+            }
+
+            return $data;
+        });
     }
 
     public function verify(StakeRound $round)

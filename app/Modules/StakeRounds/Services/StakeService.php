@@ -205,6 +205,7 @@ class StakeService
                 'tick' => $tick, 'pool_total' => (string) $round->pool_total, 'cap_total' => (string) $round->cap_total,
                 'paid_total' => (string) $round->paid_total,
                 'multipliers' => ['usd' => bcdiv((string) $m['usd'], '1000000', 4), 'ugx' => bcdiv((string) $m['ugx'], '1000000', 4)],
+                'index_series_ppm' => $this->engine->series($round, $tick),
                 'seconds_left' => max(0, $cfg['max_run_seconds'] - intdiv($tick * $round->tick_ms, 1000)),
             ];
         }

@@ -49,9 +49,10 @@ const state = {
 	ownedProducts: [],
 	depositPaymentMethod: null,
 	mining: null,
-	miningTab: 'arena',
+	miningTab: 'rounds',
 	miningHistory: null,
 	miningRounds: null,
+	miningRoundsLoadingMore: false,
 	miningPollTimer: null,
 	stakeInputAmount: '10',
 	miningLastStatus: null,
@@ -60,9 +61,11 @@ const state = {
 	teamMembers: null,
 	teamMembersPage: 1,
 	miningHistoryPage: 1,
-	miningRoundsPage: 1,
 	adminClientPage: 1,
 	adminTxStatus: 'pending',
+	pwaPrompt: null,
+	pwaInstalled: false,
+	navSeq: 0,
 	adminDepositPage: 1,
 	adminWithdrawalPage: 1,
 	adminPurchasePage: 1,
@@ -308,7 +311,7 @@ function updateIdentity() {
 	}
 	$$('[data-admin-only]').forEach((element) => { element.hidden = !state.profile?.is_admin; });
 }
-function heading(kicker, title, subtitle, trailing = '') { return `<div class="page-heading page-enter"><div><p class="eyebrow">${safe(kicker)}</p><h1>${safe(title)}</h1><p class="page-subtitle">${safe(subtitle)}</p></div>${trailing}</div>`; }
+function heading(kicker, title, subtitle, trailing = '') { return `<div class="page-heading page-enter"><div><p class="eyebrow">${safe(kicker)}</p><h1>${safe(title)}</h1>${subtitle ? `<p class="page-subtitle">${safe(subtitle)}</p>` : ''}</div>${trailing}</div>`; }
 function pageLoading() { $('#page-content').innerHTML = '<div class="loading-line" aria-label="Loading"></div>'; }
 function emptyPanel(message) { return `<div class="empty-state">${safe(message)}</div>`; }
 function renderPagination(paginator, action, extraDataset = {}) {
@@ -533,7 +536,7 @@ function renderHome() {
 			<div class="market-asset-title">
 				<span class="coin-badge forex-badge" style="background:#d3ef7520;color:var(--lime);border-color:#d3ef7550;font-weight:700;">$€</span>
 				<strong>Supported Display Currencies</strong>
-				<small>USD · EUR · UGX (Admin Conversion Rates)</small>
+				<small>USD · EUR · UGX · Live Exchange Rates</small>
 				<button class="text-button" data-action="choose-currency" style="margin-left:auto;font-size:11px;font-weight:700;color:var(--lime);padding:3px 9px;border:1px solid var(--line);border-radius:4px;background:#171c19;">Currency: ${safe(cur)} ⇄</button>
 			</div>
 			<div class="exchange-grid">
@@ -574,7 +577,7 @@ function renderHome() {
 				<div style="width:38px;height:38px;border-radius:50%;background:#25D366;color:#101312;display:flex;align-items:center;justify-content:center;font-size:18px;">💬</div>
 				<div>
 					<strong style="color:var(--ink);font-size:13px;display:flex;align-items:center;gap:6px;">Community &amp; Member Group Chat</strong>
-					<p style="color:var(--muted);font-size:11px;margin:2px 0 0 0;">WhatsApp-style live group chat for everyone. Share screenshots, tag members, and ask questions.</p>
+					<p style="color:var(--muted);font-size:11px;margin:2px 0 0 0;">Live community group chat for everyone. Share screenshots, tag members, and ask questions.</p>
 				</div>
 			</div>
 			<button class="primary-button" data-page="chat" style="padding:7px 16px;font-size:12px;background:#25D366;color:#101312;font-weight:700;">Join Chat 💬</button>
@@ -610,7 +613,7 @@ function renderProducts() {
 	const productLevels = levels.filter((level) => Number(level.level) > 0);
 	const vipLevels = levels.length ? levels : [{ level: 0, name: 'No equipment', min_deposit: 0, mining_window: '—', rebate_rates: {} }];
 	const rows = vipLevels.map((level) => `<div class="list-row"><span><b class="level-badge">LV ${safe(level.level)}</b></span><strong>${safe(level.name)}</strong><span>${Number(level.level) === 0 ? money(0) : money(level.min_deposit)}${level.max_deposit ? ` – ${money(level.max_deposit)}` : Number(level.level) === 0 ? '' : '+'}</span><span>${safe(level.mining_window || '—')}</span><span class="vip-rebate">${Object.entries(level.rebate_rates || {}).map(([key, value]) => `<b>${safe(key)} ${safe(value)}%</b>`).join('') || 'No rebate'}</span></div>`).join('');
-	const packages = (state.vip?.packages || []).map((pkg) => { const image = pkg.image_path || productImages[pkg.level] || productImages[1]; return `<article class="product-card page-enter"><div class="product-card-visual" style="--product-image: url('${safe(image)}')"><img class="product-image" src="${safe(image)}" alt="${safe(pkg.name)} VIP membership"><span class="product-number">VIP ${safe(pkg.level)}</span></div><div class="product-card-body"><div class="product-card-heading"><div><p class="eyebrow">TLS-style membership</p><h2>${safe(pkg.name)}</h2></div><span class="product-badge">${money(pkg.price)}</span></div><p class="product-description">${safe(pkg.tagline || 'Qualified members receive a monthly salary for the active term.')}</p><div class="product-details"><div><span>Recharge needed</span><strong>${money(pkg.recharge_requirement)}</strong></div><div><span>Team requirement</span><strong>${pkg.required_members.map((count, i) => `L${i + 1}: ${count}`).join(' · ')}</strong></div><div><span>Monthly salary</span><strong>${money(pkg.monthly_salary)} / mo</strong></div></div>${state.token ? `<button class="primary-button product-action" data-action="vip-purchase" data-level-id="${safe(pkg.id)}">Apply for VIP ${icon('arrow')}</button>` : '<button class="primary-button" data-action="auth">Sign in to apply</button>'}</div></article>` }).join('');
+	const packages = (state.vip?.packages || []).map((pkg) => { const image = pkg.image_path || productImages[pkg.level] || productImages[1]; return `<article class="product-card page-enter"><div class="product-card-visual" style="--product-image: url('${safe(image)}')"><img class="product-image" src="${safe(image)}" alt="${safe(pkg.name)} VIP membership"><span class="product-number">VIP ${safe(pkg.level)}</span></div><div class="product-card-body"><div class="product-card-heading"><div><p class="eyebrow">VIP membership</p><h2>${safe(pkg.name)}</h2></div><span class="product-badge">${money(pkg.price)}</span></div><p class="product-description">${safe(pkg.tagline || 'Qualified members receive a monthly salary for the active term.')}</p><div class="product-details"><div><span>Recharge needed</span><strong>${money(pkg.recharge_requirement)}</strong></div><div><span>Team requirement</span><strong>${pkg.required_members.map((count, i) => `L${i + 1}: ${count}`).join(' · ')}</strong></div><div><span>Monthly salary</span><strong>${money(pkg.monthly_salary)} / mo</strong></div></div>${state.token ? `<button class="primary-button product-action" data-action="vip-purchase" data-level-id="${safe(pkg.id)}">Apply for VIP ${icon('arrow')}</button>` : '<button class="primary-button" data-action="auth">Sign in to apply</button>'}</div></article>` }).join('');
 	if (isVipPage) {
 		$('#page-content').innerHTML = `${heading('VIP membership', 'Membership packages', `Prices and monthly salaries shown in ${cur}. Own an active mineral product, meet the recharge target, and build a qualified team.`)}<section class="product-grid">${packages || emptyPanel('No VIP packages are currently available.')}</section>`;
 		renderIcons(); setNav(); return;
@@ -624,13 +627,280 @@ function renderProducts() {
 	renderIcons(); setNav();
 }
 
+function drawStakeTrendChart() {
+	const canvas = $('#stake-trend-chart');
+	if (!canvas) return;
+
+	const context = canvas.getContext('2d');
+	if (!context) return;
+
+	const deviceScale = Math.max(1, window.devicePixelRatio || 1);
+	const width = Math.max(320, Math.round(canvas.getBoundingClientRect().width || 640));
+	const height = 300;
+	canvas.width = Math.round(width * deviceScale);
+	canvas.height = Math.round(height * deviceScale);
+	canvas.style.height = `${height}px`;
+	context.setTransform(deviceScale, 0, 0, deviceScale, 0, 0);
+	context.clearRect(0, 0, width, height);
+
+	const rounds = (state.miningRounds?.data || [])
+		.filter((round) => round.status === 'settled')
+		.reverse();
+	const liveRound = state.mining?.round?.status === 'running'
+		? state.mining.round
+		: null;
+
+	if (liveRound && !rounds.some((round) => round.id === liveRound.id)) {
+		rounds.push({
+			...liveRound,
+			status: 'running',
+			tick_ms: state.mining?.rules?.tick_ms || 500,
+		});
+	}
+
+	const roundPoints = [];
+
+	rounds.forEach((round) => {
+		const indices = (Array.isArray(round.index_series_ppm) ? round.index_series_ppm : [])
+			.map(Number)
+			.filter((index) => Number.isFinite(index) && index > 0);
+		if (!indices.length) return;
+
+		const closingIndex = indices[indices.length - 1];
+		roundPoints.push({
+			usd: closingIndex / 1000000,
+			ugx: 1000000 / closingIndex,
+		});
+	});
+
+	if (!roundPoints.length) {
+		context.fillStyle = '#8c9890';
+		context.font = '12px "DM Sans", sans-serif';
+		context.textAlign = 'center';
+		context.fillText('Waiting for live or settled round data.', width / 2, height / 2);
+		return;
+	}
+
+	const margin = { top: 18, right: 14, bottom: 30, left: 62 };
+	const plotWidth = width - margin.left - margin.right;
+	const plotHeight = height - margin.top - margin.bottom;
+	const logValues = roundPoints.flatMap((point) => [Math.log(point.usd), Math.log(point.ugx)]);
+	const rawMin = Math.min(...logValues);
+	const rawMax = Math.max(...logValues);
+	const padding = Math.max((rawMax - rawMin) * 0.12, 0.005);
+	const minLogValue = rawMin - padding;
+	const maxLogValue = rawMax + padding;
+	const logValueRange = Math.max(maxLogValue - minLogValue, 0.01);
+	const yFor = (value) => margin.top + ((maxLogValue - Math.log(value)) / logValueRange) * plotHeight;
+	const xFor = (index) => margin.left + (roundPoints.length === 1 ? 0.5 : index / (roundPoints.length - 1)) * plotWidth;
+
+	context.font = '10px "DM Sans", sans-serif';
+	context.textBaseline = 'middle';
+	for (let grid = 0; grid <= 4; grid += 1) {
+		const y = margin.top + (plotHeight * grid) / 4;
+		const labelValue = Math.exp(maxLogValue - (logValueRange * grid) / 4);
+		context.strokeStyle = '#2a332d';
+		context.beginPath();
+		context.moveTo(margin.left, y);
+		context.lineTo(width - margin.right, y);
+		context.stroke();
+		context.fillStyle = '#8c9890';
+		context.textAlign = 'right';
+		context.fillText(`${labelValue.toFixed(3)}x`, margin.left - 8, y);
+	}
+
+	if (minLogValue <= 0 && maxLogValue >= 0) {
+		const baselineY = yFor(1);
+		context.strokeStyle = '#68746d';
+		context.setLineDash([4, 4]);
+		context.beginPath();
+		context.moveTo(margin.left, baselineY);
+		context.lineTo(width - margin.right, baselineY);
+		context.stroke();
+		context.setLineDash([]);
+	}
+
+	const colors = { usd: '#6ed4a7', ugx: '#8dc5f8' };
+	['usd', 'ugx'].forEach((side) => {
+		context.strokeStyle = colors[side];
+		context.lineWidth = 1.5;
+		context.beginPath();
+		roundPoints.forEach((point, index) => {
+			const x = xFor(index);
+			const y = yFor(point[side]);
+			if (index === 0) {
+				context.moveTo(x, y);
+			} else {
+				context.lineTo(x, y);
+			}
+		});
+		context.stroke();
+
+		const markerInterval = Math.max(1, Math.ceil(roundPoints.length / 50));
+		roundPoints.forEach((point, index) => {
+			if (index % markerInterval !== 0 && index !== roundPoints.length - 1) return;
+			context.fillStyle = colors[side];
+			context.beginPath();
+			context.arc(xFor(index), yFor(point[side]), 2, 0, Math.PI * 2);
+			context.fill();
+		});
+	});
+
+	context.fillStyle = '#8c9890';
+	context.font = '9px "DM Sans", sans-serif';
+	context.textAlign = 'left';
+	context.fillText('OLDER ROUNDS', margin.left, height - 9);
+	context.textAlign = 'right';
+	context.fillText(liveRound ? 'NEWER ROUNDS · LIVE' : 'NEWER ROUNDS', width - margin.right, height - 9);
+}
+
+function drawStakeOutcomeChart() {
+	const canvas = $('#stake-outcome-chart');
+	if (!canvas) return;
+
+	const context = canvas.getContext('2d');
+	if (!context) return;
+
+	const entries = (state.miningHistory?.data || [])
+		.filter((stake) => ['cashed', 'lost'].includes(stake.status))
+		.map((stake) => ({
+			roundId: stake.stake_round_id,
+			result: Number(stake.payout || 0) - Number(stake.amount || 0),
+		}))
+		.reverse();
+	const deviceScale = Math.max(1, window.devicePixelRatio || 1);
+	const containerWidth = Math.max(320, Math.round(canvas.parentElement?.getBoundingClientRect().width || 640));
+	const width = Math.max(containerWidth, entries.length * 52);
+	const height = 300;
+	canvas.style.width = `${width}px`;
+	canvas.style.height = `${height}px`;
+	canvas.width = Math.round(width * deviceScale);
+	canvas.height = Math.round(height * deviceScale);
+	context.setTransform(deviceScale, 0, 0, deviceScale, 0, 0);
+	context.clearRect(0, 0, width, height);
+
+	if (!entries.length) {
+		context.fillStyle = '#8c9890';
+		context.font = '12px "DM Sans", sans-serif';
+		context.textAlign = 'center';
+		context.fillText('No settled wins or losses yet.', width / 2, height / 2);
+		return;
+	}
+
+	const currency = activeCurrency();
+	const currencyRate = rateFor(currency);
+	const formatCompactAmount = (value) => {
+		const converted = Math.abs(value) * currencyRate;
+		const sign = value > 0 ? '+' : value < 0 ? '-' : '';
+		const prefix = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : '';
+		if (converted >= 1000000) {
+			return `${sign}${prefix}${(converted / 1000000).toFixed(1)}M`;
+		}
+		if (converted >= 1000) {
+			return `${sign}${prefix}${(converted / 1000).toFixed(1)}K`;
+		}
+
+		return `${sign}${prefix}${converted.toFixed(currency === 'UGX' ? 0 : 2)}`;
+	};
+	const margin = { top: 24, right: 14, bottom: 38, left: 66 };
+	const plotWidth = width - margin.left - margin.right;
+	const plotHeight = height - margin.top - margin.bottom;
+	const maxResult = Math.max(...entries.map((entry) => Math.abs(entry.result)), 0.01);
+	const halfRange = maxResult * 1.2;
+	const zeroY = margin.top + plotHeight / 2;
+	const yFor = (value) => zeroY - (value / halfRange) * (plotHeight / 2);
+	const slotWidth = plotWidth / entries.length;
+	const barWidth = Math.max(7, Math.min(28, slotWidth * 0.55));
+
+	context.font = '9px "DM Sans", sans-serif';
+	context.textBaseline = 'middle';
+	[-1, -0.5, 0, 0.5, 1].forEach((fraction) => {
+		const value = maxResult * fraction;
+		const y = yFor(value);
+		context.strokeStyle = fraction === 0 ? '#68746d' : '#2a332d';
+		context.beginPath();
+		context.moveTo(margin.left, y);
+		context.lineTo(width - margin.right, y);
+		context.stroke();
+		context.fillStyle = '#8c9890';
+		context.textAlign = 'right';
+		context.fillText(formatCompactAmount(value), margin.left - 8, y);
+	});
+
+	entries.forEach((entry, index) => {
+		const x = margin.left + (index + 0.5) * slotWidth;
+		const outcomeY = yFor(entry.result);
+		const barTop = Math.min(zeroY, outcomeY);
+		const barHeight = Math.max(Math.abs(outcomeY - zeroY), 2);
+		const color = entry.result > 0 ? '#6ed4a7' : entry.result < 0 ? '#fb7185' : '#8c9890';
+
+		context.fillStyle = color;
+		context.fillRect(x - barWidth / 2, barTop, barWidth, barHeight);
+		context.fillStyle = '#c4cdc5';
+		context.font = '8px "DM Sans", sans-serif';
+		context.textAlign = 'center';
+		const valueLabelY = entry.result >= 0
+			? Math.max(margin.top + 6, barTop - 8)
+			: Math.min(height - margin.bottom + 5, barTop + barHeight + 8);
+		context.fillText(formatCompactAmount(entry.result), x, valueLabelY, slotWidth - 2);
+		context.fillStyle = '#8c9890';
+		context.fillText(`#${entry.roundId}`, x, height - 17, slotWidth - 2);
+	});
+}
+
+function stakeMaskMetrics(round, myStake) {
+	const stakeUsd = Number(myStake?.amount || 0);
+	const mult = round?.status === 'running' ? Number(round.multipliers?.[myStake.side] || 1) : 1;
+	const liveUsd = stakeUsd * mult;
+	const isLoss = liveUsd < stakeUsd - 1e-6;
+	const diffPct = ((mult - 1) * 100).toFixed(2);
+	const signPrefix = mult >= 1 ? '+' : '';
+	return { stakeUsd, mult, liveUsd, isLoss, diffPct, signPrefix };
+}
+
+function renderStakeVideoCard(round, myStake) {
+	const m = stakeMaskMetrics(round, myStake);
+	const statusNote = round?.status === 'open'
+		? `Staked <strong>${money(myStake.amount)}</strong> on <strong>${safe(myStake.side?.toUpperCase())}</strong> · Starting in ${Math.ceil(Number(round.seconds_to_start ?? 0))}s...`
+		: `Mining active: <strong>${money(myStake.amount)}</strong> on <strong>${safe(myStake.side?.toUpperCase())}</strong> · Status: <strong>${safe(myStake.status)}</strong>`;
+	return `<div class="stake-video-wrap">
+		<div class="stake-video-stage">
+			<video class="stake-video-bg" src="/videos/stake-mining.mp4" autoplay muted loop playsinline preload="auto"></video>
+			<div id="stake-video-mask" class="stake-video-mask ${m.isLoss ? 'is-loss' : 'is-gain'}">
+				<strong id="stake-mask-amount">${money(m.liveUsd)}</strong>
+				<small id="stake-mask-meta">${safe(m.mult.toFixed(4))}x (${m.signPrefix}${m.diffPct}%)</small>
+			</div>
+		</div>
+		<p id="stake-video-caption" class="stake-video-caption">${statusNote}</p>
+	</div>`;
+}
+
+function updateStakeVideoMask(round, myStake) {
+	if (!myStake) return;
+	const maskEl = $('#stake-video-mask');
+	if (!maskEl) return;
+	const m = stakeMaskMetrics(round, myStake);
+	maskEl.classList.toggle('is-loss', m.isLoss);
+	maskEl.classList.toggle('is-gain', !m.isLoss);
+	const amtEl = $('#stake-mask-amount');
+	if (amtEl) amtEl.textContent = money(m.liveUsd);
+	const metaEl = $('#stake-mask-meta');
+	if (metaEl) metaEl.textContent = `${m.mult.toFixed(4)}x (${m.signPrefix}${m.diffPct}%)`;
+	const capEl = $('#stake-video-caption');
+	if (capEl) {
+		capEl.innerHTML = round?.status === 'open'
+			? `Staked <strong>${money(myStake.amount)}</strong> on <strong>${safe(myStake.side?.toUpperCase())}</strong> · Starting in ${Math.ceil(Number(round.seconds_to_start ?? 0))}s...`
+			: `Mining active: <strong>${money(myStake.amount)}</strong> on <strong>${safe(myStake.side?.toUpperCase())}</strong> · Status: <strong>${safe(myStake.status)}</strong>`;
+	}
+}
+
 function renderMining(inPlaceOnly = false) {
 	const mining = state.mining;
 	const round = mining?.round;
 	const isAdult = mining?.adult_confirmed;
 	const limits = mining?.limits;
 	const myStake = round?.my_stake;
-	const tab = state.miningTab || 'arena';
+	const tab = state.miningTab || 'rounds';
 
 	let statusBadge = '<span class="tag">No active round</span>';
 	if (mining?.paused) statusBadge = '<span class="tag danger-button">Paused</span>';
@@ -640,7 +910,8 @@ function renderMining(inPlaceOnly = false) {
 	else if (round?.status === 'void') statusBadge = '<span class="tag">Void (Refunded)</span>';
 
 	const arenaEl = $('#mining-arena-section');
-	if (inPlaceOnly && arenaEl && state.miningLastStatus === round?.status && state.miningLastRoundId === round?.id && state.miningLastStake === (myStake ? myStake.status : null) && tab === 'arena') {
+	if (inPlaceOnly && arenaEl && round && state.miningLastStatus === round.status && state.miningLastStake === (myStake ? myStake.status : null) && ['arena', 'rounds'].includes(tab)) {
+		state.miningLastRoundId = round.id;
 		const badge = $('#mining-status-badge');
 		if (badge) badge.innerHTML = statusBadge;
 
@@ -648,6 +919,10 @@ function renderMining(inPlaceOnly = false) {
 		if (limitsEl) limitsEl.innerHTML = `Daily Limit: <b>${money(limits?.daily_limit || 0)}</b> · Staked Today: <b>${money(limits?.staked_today || 0)}</b>`;
 
 		if (round?.status === 'open') {
+			const roundIdEl = $('#mining-round-id');
+			if (roundIdEl) roundIdEl.textContent = `Round #${round.id}`;
+			const seedEl = $('#mining-seed-hash');
+			if (seedEl) seedEl.textContent = `Seed: ${safe(round.server_seed_hash?.slice(0, 16) || '')}...`;
 			const countdownEl = $('#mining-countdown-title');
 			if (countdownEl) countdownEl.textContent = `Starting in ${Math.ceil(Number(round.seconds_to_start ?? 0))}s`;
 			const playersEl = $('#mining-players-text');
@@ -668,6 +943,8 @@ function renderMining(inPlaceOnly = false) {
 			const timeEl = $('#mining-time-left');
 			if (timeEl) timeEl.innerHTML = `Time Left: <b>${Math.ceil(Number(round.seconds_left ?? 0))}s</b>`;
 		}
+		updateStakeVideoMask(round, myStake);
+		if (tab === 'rounds') drawStakeTrendChart();
 		return;
 	}
 
@@ -692,7 +969,7 @@ function renderMining(inPlaceOnly = false) {
 	} else if (round?.status === 'running') {
 		const mUSD = round.multipliers?.usd || '1.0000';
 		const mUGX = round.multipliers?.ugx || '1.0000';
-		const myStakeHtml = myStake ? `<div class="info-banner" style="margin-top:14px;"><span>${icon('shield')}</span><span>Your Stake: <strong>${money(myStake.amount)}</strong> on <strong>${safe(myStake.side?.toUpperCase())}</strong> · Status: <strong>${safe(myStake.status)}</strong></span></div>
+		const myStakeHtml = myStake ? `${renderStakeVideoCard(round, myStake)}
 			${myStake.status === 'active' ? `<button class="primary-button" style="width:100%;margin-top:10px;font-size:14px;min-height:46px;" data-action="stake-cashout">Cash Out Now</button>` : '<p class="form-note">Cash-out requested. Settling at tick close...</p>'}` : `<p class="form-note">Round is live. You can enter the next round once this round settles.</p>`;
 
 		arenaBody = `<div class="metric-grid" style="grid-template-columns:1fr 1fr;margin:12px 0;">
@@ -716,7 +993,7 @@ function renderMining(inPlaceOnly = false) {
 	} else if (round?.status === 'open') {
 		const minStakeLocal = moneyInput(mining?.rules?.min_stake || 1, cur, 'ceil');
 		const maxStakeLocal = moneyInput(mining?.rules?.max_stake || 500, cur, 'floor');
-		const myStakeHtml = myStake ? `<div class="info-banner" style="margin-top:14px;"><span>${icon('shield')}</span><span>You entered <strong>${money(myStake.amount)}</strong> on <strong>${safe(myStake.side?.toUpperCase())}</strong>. Waiting for round to start...</span></div>`
+		const myStakeHtml = myStake ? renderStakeVideoCard(round, myStake)
 			: `<div style="display:grid;gap:12px;margin-top:14px;">
 				<label class="form-field">Stake Amount (${safe(cur)})
 					<input id="stake-amount-input" data-currency="${safe(cur)}" type="number" min="${safe(minStakeLocal)}" max="${safe(maxStakeLocal)}" step="${cur === 'UGX' ? '1' : '0.01'}" value="${safe(state.stakeInputAmount ?? moneyInput(10, cur))}">
@@ -725,14 +1002,14 @@ function renderMining(inPlaceOnly = false) {
 					${[5, 10, 25, 50, 100].map(v => { const lv = moneyInput(v, cur); return `<button type="button" class="segment-button" data-action="set-stake-amount" data-val="${safe(lv)}">${money(v)}</button>`; }).join('')}
 				</div>
 				<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-					<button class="primary-button" data-action="stake-enter" data-side="usd" style="background:#557b22;color:#fff;">Stake USD Side ↗</button>
-					<button class="primary-button" data-action="stake-enter" data-side="ugx" style="background:#2a4d69;color:#fff;">Stake UGX Side ↘</button>
+					<button class="primary-button" data-action="stake-enter" data-side="usd" style="background:#557b22;color:#fff;">Mine Now (USD Side)</button>
+					<button class="primary-button" data-action="stake-enter" data-side="ugx" style="background:#2a4d69;color:#fff;">Mine Now (UGX Side)</button>
 				</div>
 			</div>`;
 
 		arenaBody = `<div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0;">
 				<div>
-					<p class="eyebrow">Round #${safe(round.id)}</p>
+					<p class="eyebrow" id="mining-round-id">Round #${safe(round.id)}</p>
 					<h2 id="mining-countdown-title" style="margin:4px 0;font-size:24px;">Starting in ${Math.ceil(Number(round.seconds_to_start ?? 0))}s</h2>
 					<p id="mining-players-text" class="mining-copy">Players in pool: <b>${safe(round.players ?? 0)}</b></p>
 				</div>
@@ -757,18 +1034,27 @@ function renderMining(inPlaceOnly = false) {
 				<span>${safe(String(s.created_at || '').slice(0, 16))}</span>
 			</div>
 		`).join('');
-		tabContent = `<section class="panel list-panel">${historyRows || emptyPanel('No stakes placed yet.')}</section>${renderPagination(state.miningHistory, 'mining-history-page')}`;
-	} else if (tab === 'rounds') {
-		const roundRows = (state.miningRounds?.data || []).map(r => `
-			<div class="list-row">
-				<span>Round #${safe(r.id)}</span>
-				<strong>Pool: ${money(r.pool_total)}</strong>
-				<span>${safe(r.end_reason || r.status)}</span>
-				<span>House Take: ${money(r.house_take)}</span>
-				<button class="text-button" data-action="stake-verify" data-round-id="${safe(r.id)}">Verify</button>
+		tabContent = `<section class="panel" style="padding:16px;margin-bottom:12px;overflow:hidden;">
+			<div style="display:flex;gap:16px;flex-wrap:wrap;margin:0 0 10px;color:var(--muted);font-size:10px;">
+				<span style="display:inline-flex;align-items:center;gap:6px;"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#6ed4a7;"></i>Won</span>
+				<span style="display:inline-flex;align-items:center;gap:6px;"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#fb7185;"></i>Lost</span>
+				<span>Net result per settled round (${safe(activeCurrency())})</span>
 			</div>
-		`).join('');
-		tabContent = `<section class="panel list-panel">${roundRows || emptyPanel('No settled rounds yet.')}</section>${renderPagination(state.miningRounds, 'mining-rounds-page')}`;
+			<div style="width:100%;overflow-x:auto;"><canvas id="stake-outcome-chart" role="img" aria-label="Net winnings and losses for settled stake rounds"></canvas></div>
+		</section><section class="panel list-panel">${historyRows || emptyPanel('No stakes placed yet.')}</section>${renderPagination(state.miningHistory, 'mining-history-page')}`;
+	} else if (tab === 'rounds') {
+		const liveTag = round?.status === 'running'
+			? `<span class="tag tag-good">LIVE · Round #${safe(round.id)}</span>`
+			: '';
+		tabContent = `<section class="panel" style="padding:16px;overflow:hidden;">
+			${liveTag ? `<div style="display:flex;justify-content:flex-end;margin-bottom:8px;">${liveTag}</div>` : ''}
+			<div style="display:flex;gap:16px;flex-wrap:wrap;margin:12px 0;color:var(--muted);font-size:10px;">
+				<span style="display:inline-flex;align-items:center;gap:6px;"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#6ed4a7;"></i>USD-side multiplier (x)</span>
+				<span style="display:inline-flex;align-items:center;gap:6px;"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#8dc5f8;"></i>UGX-side multiplier (x)</span>
+			</div>
+			<div style="width:100%;overflow:hidden;"><canvas id="stake-trend-chart" role="img" aria-label="USD and UGX round-end multiplier trend on a logarithmic scale" style="display:block;width:100%;height:300px;"></canvas></div>
+			${state.miningRounds?.current_page < state.miningRounds?.last_page ? `<div style="display:flex;justify-content:center;margin-top:12px;"><button class="secondary-button" data-action="mining-rounds-more" ${state.miningRoundsLoadingMore ? 'disabled' : ''}>${state.miningRoundsLoadingMore ? 'Loading older rounds...' : 'Load older rounds'}</button></div>` : ''}
+		</section>`;
 	}
 
 	const investUsd = state.profile?.invest_balance ?? state.home?.wallets?.invest ?? 0;
@@ -812,7 +1098,7 @@ function renderMining(inPlaceOnly = false) {
 		</section>` : '';
 
 	$('#page-content').innerHTML = `
-		${heading('Arena', 'Mining Rounds', `Live simulated rate rounds shown in ${cur} with provably-fair mechanics and guaranteed 90% payout cap.`)}
+		${heading('Arena', 'Mining Rounds', '')}
 		${megaWeekendBanner}
 		${forexBanner}
 		<section id="mining-arena-section" class="mining-hero" style="display:block;margin-bottom:16px;">
@@ -821,7 +1107,7 @@ function renderMining(inPlaceOnly = false) {
 					<strong>${safe(mining?.name || 'Stake Rounds')}</strong>
 					<span id="mining-status-badge">${statusBadge}</span>
 				</div>
-				${round?.server_seed_hash ? `<small style="color:var(--muted);font-family:monospace;" title="Committed before round opens">Seed: ${safe(round.server_seed_hash.slice(0, 16))}...</small>` : ''}
+				${round?.server_seed_hash ? `<small id="mining-seed-hash" style="color:var(--muted);font-family:monospace;" title="Committed before round opens">Seed: ${safe(round.server_seed_hash.slice(0, 16))}...</small>` : ''}
 			</div>
 			${arenaBody}
 		</section>
@@ -836,15 +1122,17 @@ function renderMining(inPlaceOnly = false) {
 		</div>` : ''}
 
 		<div class="segmented" style="margin-bottom:12px;">
-			<button class="segment-button ${tab === 'arena' ? 'is-active' : ''}" data-mining-tab="arena">Live Arena</button>
+			<button class="segment-button ${tab === 'rounds' ? 'is-active' : ''}" data-mining-tab="rounds">USD/UGX Trend</button>
 			<button class="segment-button ${tab === 'history' ? 'is-active' : ''}" data-mining-tab="history">My Stakes</button>
-			<button class="segment-button ${tab === 'rounds' ? 'is-active' : ''}" data-mining-tab="rounds">Settled Rounds (Verify)</button>
+			<button class="segment-button ${tab === 'arena' ? 'is-active' : ''}" data-mining-tab="arena">Live Arena</button>
 		</div>
 
 		${tabContent}
 	`;
 	renderIcons();
 	setNav();
+	if (tab === 'rounds') drawStakeTrendChart();
+	if (tab === 'history') drawStakeOutcomeChart();
 }
 
 function formatChatMentions(text) {
@@ -1886,6 +2174,7 @@ function renderAdmin() {
 function render() { updateIdentity(); if (state.page === 'products' || state.page === 'vip') renderProducts(); else if (state.page === 'mining') renderMining(); else if (state.page === 'chat') renderChat(); else if (state.page === 'team') renderTeam(); else if (state.page === 'me') renderMe(); else if (state.page === 'admin') renderAdmin(); else renderHome(); }
 
 async function loadPage(page = state.page) {
+	const seq = ++state.navSeq;
 	closeModal();
 	if (state.page === 'chat' && page !== 'chat') clearChatDraft();
 	if (page === 'chat') {
@@ -2005,14 +2294,14 @@ async function loadPage(page = state.page) {
 			}
 		}
 		else if (page === 'mining' && state.token) {
-			const tab = state.miningTab || 'arena';
+			const tab = state.miningTab || 'rounds';
 			const reqs = [
 				api('mining/current').then((data) => { state.mining = data; }),
 				api('forex/rates').then((data) => { state.forexRates = data; }).catch(() => { }),
 				api('me').then((data) => { state.profile = data; }).catch(() => { })
 			];
 			if (tab === 'history') reqs.push(api(`mining/history?page=${state.miningHistoryPage || 1}`).then((data) => { state.miningHistory = data; }));
-			else if (tab === 'rounds') reqs.push(api(`mining/rounds?page=${state.miningRoundsPage || 1}`).then((data) => { state.miningRounds = data; }));
+			else if (tab === 'rounds') reqs.push(api('mining/rounds?status=settled&page=1').then((data) => { state.miningRounds = data; }));
 			await Promise.all(reqs);
 			startMiningRefresh();
 		}
@@ -2025,6 +2314,7 @@ async function loadPage(page = state.page) {
 			state.teamMembers = members;
 		}
 	} catch (error) {
+		if (seq !== state.navSeq || state.page !== page) return;
 		toast(error.message);
 		if (page === 'chat') {
 			state.chatLoadError = error.message;
@@ -2032,6 +2322,7 @@ async function loadPage(page = state.page) {
 			state.chatThreads = [];
 		}
 	}
+	if (seq !== state.navSeq || state.page !== page) return;
 	render();
 }
 async function refreshMining() {
@@ -2042,7 +2333,24 @@ async function refreshMining() {
 	}
 	if (state.modal) return;
 	try {
-		state.mining = await api('mining/current');
+		const previousRound = state.mining?.round;
+		const nextMining = await api('mining/current');
+		if (state.page !== 'mining' || state.modal) return;
+		state.mining = nextMining;
+		const currentRound = state.mining?.round;
+		const justSettled = previousRound?.status === 'running'
+			&& currentRound?.status === 'open'
+			&& currentRound.id !== previousRound.id;
+		if (justSettled && state.miningTab === 'rounds') {
+			try {
+				const rounds = await api('mining/rounds?status=settled&page=1');
+				if (state.page !== 'mining' || state.modal) return;
+				state.miningRounds = rounds;
+			} catch (error) {
+				console.error('Unable to refresh settled-round trend data.', error);
+			}
+		}
+		if (state.page !== 'mining' || state.modal) return;
 		renderMining(true);
 	} catch {
 		// Silent background poll
@@ -2050,7 +2358,7 @@ async function refreshMining() {
 }
 function startMiningRefresh() {
 	clearInterval(state.miningPollTimer);
-	state.miningPollTimer = setInterval(refreshMining, 2500);
+	state.miningPollTimer = setInterval(refreshMining, state.miningTab === 'rounds' ? 1000 : 2500);
 }
 async function refreshHomeLiveFeed() {
 	if (state.page !== 'home') {
@@ -2061,6 +2369,7 @@ async function refreshHomeLiveFeed() {
 	if (state.modal) return;
 	try {
 		const home = await api(state.token ? 'home' : 'home-public');
+		if (state.page !== 'home' || state.modal) return;
 		state.home = { ...state.home, ...home };
 		state.prices = home.prices || state.prices;
 		if (home.forex) state.forexRates = home.forex;
@@ -2345,12 +2654,42 @@ async function startAction(action, options = {}) {
 		} else if (action === 'app') {
 			const downloadUrl = typeof result === 'string' ? result : result?.download_url;
 			const validUrl = downloadUrl && /^https?:\/\//i.test(downloadUrl);
-			content = `<div class="info-banner"><span>${icon('app')}</span><span>${validUrl ? `<a href="${safe(downloadUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--lime);text-decoration:underline;">Download DigiPowerX App</a>` : safe(downloadUrl || 'App download link is not available yet.')}</span></div>`;
+			const installed = isStandaloneMode() || state.pwaInstalled;
+			const parts = [];
+			if (installed) {
+				parts.push(`<div class="info-banner"><span>${icon('shield')}</span><span><strong>Installed:</strong> DigiPowerX is already installed and running as an app on your device.</span></div>`);
+			} else if (state.pwaPrompt) {
+				parts.push(`<div class="info-banner"><span>${icon('app')}</span><span>Install <strong>DigiPowerX</strong> to your home screen for one-tap full-screen access with no browser bar.</span></div><button class="primary-button" type="button" data-action="pwa-install">Install DigiPowerX App</button>`);
+			} else if (isIosDevice()) {
+				parts.push(`<div class="info-banner"><span>${icon('app')}</span><span>Install <strong>DigiPowerX</strong> on your iPhone or iPad in 2 quick steps:</span></div><div class="faq-item"><strong>1. Tap Share in Safari</strong><p>Tap the Share button (square with an up arrow) at the bottom or top of Safari.</p></div><div class="faq-item"><strong>2. Tap Add to Home Screen</strong><p>Scroll down, choose <strong>Add to Home Screen</strong>, then tap <strong>Add</strong>.</p></div>`);
+			} else {
+				parts.push(`<div class="info-banner"><span>${icon('app')}</span><span>To install <strong>DigiPowerX</strong> as an app, open your browser menu (&#8942;) and choose <strong>Install app</strong> or <strong>Add to Home Screen</strong>.</span></div>`);
+			}
+			if (validUrl) {
+				parts.push(`<div class="faq-item"><strong>Direct download</strong><p><a href="${safe(downloadUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--lime);text-decoration:underline;">Download DigiPowerX App package</a></p></div>`);
+			}
+			content = parts.join('');
 		} else {
 			const aboutText = typeof result === 'string' ? result : result?.text || result?.description || 'Information is not available yet.';
 			content = `<div class="info-banner"><span>${icon('about')}</span><span>${safe(aboutText)}</span></div>`;
 		}
-		showModal(`<p class="eyebrow">DigiPowerX</p><h2 id="modal-title">${action === 'events' ? 'Events and updates' : action === 'app' ? 'Mobile app' : 'About us'}</h2><div class="faq-list">${content || emptyPanel('Nothing is published yet.')}</div>`, action);
+		showModal(`<p class="eyebrow">DigiPowerX</p><h2 id="modal-title">${action === 'events' ? 'Events and updates' : action === 'app' ? 'Install DigiPowerX App' : 'About us'}</h2><div class="faq-list">${content || emptyPanel('Nothing is published yet.')}</div>`, action);
+	} else if (action === 'pwa-install') {
+		if (!state.pwaPrompt) {
+			toast('Open your browser menu and select Install app.');
+			return;
+		}
+		const promptEvent = state.pwaPrompt;
+		state.pwaPrompt = null;
+		await promptEvent.prompt();
+		const choice = await promptEvent.userChoice.catch(() => ({ outcome: 'dismissed' }));
+		if (choice?.outcome === 'accepted') {
+			state.pwaInstalled = true;
+			closeModal();
+			toast('DigiPowerX App installed!');
+		} else {
+			toast('Install cancelled. You can install anytime from App.');
+		}
 	} else if (action === 'totp') {
 		if (state.profile?.totp_enabled) {
 			if (!state.profile.has_pin) {
@@ -2445,7 +2784,6 @@ document.addEventListener('click', async (event) => {
 	if (miningTabBtn) {
 		state.miningTab = miningTabBtn.dataset.miningTab;
 		state.miningHistoryPage = 1;
-		state.miningRoundsPage = 1;
 		await loadPage('mining');
 		return;
 	}
@@ -2674,9 +3012,27 @@ document.addEventListener('click', async (event) => {
 			state.miningHistoryPage = parseInt(button.dataset.page, 10);
 			await loadPage('mining');
 		}
-		else if (action === 'mining-rounds-page') {
-			state.miningRoundsPage = parseInt(button.dataset.page, 10);
-			await loadPage('mining');
+		else if (action === 'mining-rounds-more') {
+			if (!state.miningRounds || state.miningRoundsLoadingMore || state.miningRounds.current_page >= state.miningRounds.last_page) return;
+
+			const nextPage = Number(state.miningRounds.current_page) + 1;
+			state.miningRoundsLoadingMore = true;
+			button.disabled = true;
+			button.textContent = 'Loading older rounds...';
+
+			try {
+				const olderRounds = await api(`mining/rounds?status=settled&page=${nextPage}`);
+				if (state.page !== 'mining' || state.miningTab !== 'rounds') return;
+				state.miningRounds = {
+					...olderRounds,
+					data: [...(state.miningRounds?.data || []), ...olderRounds.data],
+				};
+			} finally {
+				state.miningRoundsLoadingMore = false;
+				if (state.page === 'mining' && state.miningTab === 'rounds') {
+					renderMining();
+				}
+			}
 		}
 		else if (action === 'modal-statements-page') {
 			await loadStatementsModal(parseInt(button.dataset.page, 10));
@@ -2820,11 +3176,6 @@ document.addEventListener('click', async (event) => {
 		}
 		else if (action === 'stake-exclude-modal') {
 			showModal(`<p class="eyebrow">Responsible gaming</p><h2 id="modal-title">Self-Exclusion</h2><p class="modal-intro">Excluding locks you out of Stake Rounds for the selected period. This cannot be shortened or cancelled.</p><form class="form-stack" id="stake-exclude-form"><label class="form-field">Exclusion Duration<select name="days"><option value="1">24 Hours</option><option value="7">7 Days</option><option value="30">30 Days</option><option value="90">90 Days</option><option value="180">180 Days</option><option value="365">365 Days</option></select></label>${state.profile?.has_pin ? '<label class="form-field">Security PIN<input name="pin" type="password" inputmode="numeric" maxlength="6" required></label>' : ''}<p class="form-note" data-form-error></p><button class="primary-button" style="background:#e55353;" type="submit">Confirm Self-Exclusion</button></form>`, 'stake-exclude');
-		}
-		else if (action === 'stake-verify') {
-			const roundId = button.dataset.roundId;
-			const res = await api(`mining/rounds/${roundId}/verify`);
-			showModal(`<p class="eyebrow">Provably fair audit</p><h2 id="modal-title">Verify Round #${safe(res.id)}</h2><p class="modal-intro">Every round is deterministic and can be independently verified.</p><div class="result-box" style="text-align:left;font-size:11px;line-height:1.6;overflow:auto;max-height:280px;"><strong>Server Seed (revealed):</strong><br><code>${safe(res.server_seed)}</code><br><br><strong>Server Seed Hash:</strong><br><code>${safe(res.server_seed_hash)}</code><br><br><strong>Client Seed:</strong><br><code>${safe(res.client_seed)}</code><br><br><strong>End Reason:</strong> ${safe(res.end_reason)}<br><strong>House Take:</strong> ${money(res.house_take)}<br><br><strong>Algorithm:</strong><br><code>${safe(res.algorithm)}</code></div><button class="primary-button" style="margin-top:14px;" data-action="close-modal">Close</button>`, 'stake-verify');
 		}
 		else if (action === 'claim') { const result = await api('mining/claim', { method: 'POST', body: JSON.stringify({}) }).catch(() => ({ claimed: 0 })); toast(`Claimed ${money(result.claimed)}.`); await loadPage('mining'); }
 		else if (action === 'forex-convert-modal') {
@@ -3295,6 +3646,25 @@ document.addEventListener('input', (event) => {
 		updateForexPreview();
 	}
 });
+function isIosDevice() {
+	return /iphone|ipad|ipod/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+function isStandaloneMode() {
+	return Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator.standalone === true);
+}
+function registerPwa() {
+	window.addEventListener('beforeinstallprompt', (event) => {
+		event.preventDefault();
+		state.pwaPrompt = event;
+	});
+	window.addEventListener('appinstalled', () => {
+		state.pwaPrompt = null;
+		state.pwaInstalled = true;
+	});
+	if ('serviceWorker' in navigator) {
+		navigator.serviceWorker.register('/sw.js').catch(() => { });
+	}
+}
 window.addEventListener('hashchange', openInviteRegistrationIfPresent);
-async function boot() { renderIcons(); updateThemeToggle(); updateCurrencyBadge(); await Promise.all([loadProfile(), loadCurrencyRates()]); updateCurrencyBadge(); await loadPage('home'); startHomeRefresh(); openInviteRegistrationIfPresent(); if (!hasChosenCurrency()) showCurrencyModal('first'); }
+async function boot() { registerPwa(); renderIcons(); updateThemeToggle(); updateCurrencyBadge(); await Promise.all([loadProfile(), loadCurrencyRates()]); updateCurrencyBadge(); await loadPage('home'); startHomeRefresh(); openInviteRegistrationIfPresent(); if (!hasChosenCurrency()) showCurrencyModal('first'); }
 boot();

@@ -69,7 +69,7 @@ class DatabaseSeeder extends Seeder
                     'daily_income' => $win ? ($min * $y / 100 / $win) : 0,
                     'duration_days' => $win,
                     'image_path' => $image,
-                    'tagline' => 'Manual activation after payment verification.',
+                    'tagline' => 'Daily mining yield with instant activation after payment verification.',
                     'sort_order' => $lvl,
                     'is_active' => true,
                 ]);

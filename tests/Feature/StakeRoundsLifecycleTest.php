@@ -14,6 +14,7 @@ use App\Modules\StakeRounds\Services\RoundEngine;
 use App\Services\WalletService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -39,6 +40,45 @@ class StakeRoundsLifecycleTest extends TestCase
         ]);
 
         return $user;
+    }
+
+    public function test_settled_rounds_endpoint_loads_the_latest_hundred_and_older_pages(): void
+    {
+        $user = User::factory()->create(['is_active' => true]);
+        Sanctum::actingAs($user);
+
+        $now = now();
+        $rounds = [];
+
+        for ($roundNumber = 1; $roundNumber <= 1002; $roundNumber++) {
+            $rounds[] = [
+                'status' => 'settled',
+                'opens_at' => $now,
+                'starts_at' => $now,
+                'ended_at' => $now,
+                'server_seed_hash' => hash('sha256', "round-{$roundNumber}"),
+                'server_seed' => Crypt::encryptString("round-{$roundNumber}"),
+                'volatility_bp' => 60,
+                'tick_ms' => 500,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+        }
+
+        StakeRound::insert($rounds);
+
+        $latestRounds = $this->getJson('/api/mining/rounds?status=settled')->assertOk();
+
+        $this->assertCount(100, $latestRounds->json('data'));
+        $this->assertSame(1002, $latestRounds->json('data.0.id'));
+        $this->assertSame(903, $latestRounds->json('data.99.id'));
+        $this->assertSame(11, $latestRounds->json('last_page'));
+
+        $olderRounds = $this->getJson('/api/mining/rounds?status=settled&page=2')->assertOk();
+
+        $this->assertCount(100, $olderRounds->json('data'));
+        $this->assertSame(902, $olderRounds->json('data.0.id'));
+        $this->assertSame(803, $olderRounds->json('data.99.id'));
     }
 
     public function test_full_http_round_lifecycle_with_multi_currency_entries_and_provably_fair_verify(): void
@@ -74,9 +114,13 @@ class StakeRoundsLifecycleTest extends TestCase
         $this->assertSame('300.000000', (string) $running->pool_total);
         $this->assertSame('270.000000', (string) $running->cap_total);
 
-        // Tick 1: A and B request cashout
         Carbon::setTestNow($tStart->copy()->addMilliseconds(600));
         Sanctum::actingAs($a);
+        $liveState = $this->getJson('/api/mining/current')->assertOk();
+        $this->assertCount(2, $liveState->json('round.index_series_ppm'));
+        $this->assertSame(1000000, $liveState->json('round.index_series_ppm.0'));
+
+        // Tick 1: A and B request cashout
         $this->postJson('/api/mining/cashout')->assertOk()->assertJsonPath('status', 'cashout_requested');
         Sanctum::actingAs($b);
         $this->postJson('/api/mining/cashout')->assertOk()->assertJsonPath('status', 'cashout_requested');
@@ -101,6 +145,9 @@ class StakeRoundsLifecycleTest extends TestCase
         Sanctum::actingAs($a);
         $this->getJson('/api/mining/history')->assertOk()->assertJsonCount(1, 'data');
         $this->getJson('/api/mining/rounds')->assertOk()->assertJsonPath('data.0.id', $roundId);
+        $settledRounds = $this->getJson('/api/mining/rounds?status=settled')->assertOk()->assertJsonPath('data.0.id', $roundId);
+        $this->assertNotEmpty($settledRounds->json('data.0.index_series_ppm'));
+        $this->assertSame(1000000, $settledRounds->json('data.0.index_series_ppm.0'));
         $verify = $this->getJson("/api/mining/rounds/{$roundId}/verify")->assertOk();
         $this->assertSame($seedHash, hash('sha256', (string) $verify->json('server_seed')));
         $this->assertNotEmpty($verify->json('index_series_ppm'));
@@ -123,6 +170,8 @@ class StakeRoundsLifecycleTest extends TestCase
         $this->assertSame('void', StakeRound::findOrFail($roundId)->status);
         $this->assertSame('refunded', Stake::where('stake_round_id', $roundId)->value('status'));
         $this->assertSame(0, bccomp((string) $a->fresh()->invest_balance, '100', 6));
+        $this->getJson('/api/mining/rounds?status=settled')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/mining/rounds?status=void')->assertUnprocessable()->assertJsonValidationErrors(['status']);
     }
 
     public function test_timeout_auto_settles_remaining_stakes_within_cap(): void

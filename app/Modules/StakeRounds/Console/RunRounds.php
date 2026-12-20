@@ -14,11 +14,18 @@ class RunRounds extends Command
     public function handle(RoundEngine $engine): int
     {
         do {
-            $round = $engine->advance();
-            if ($this->option('once')) {
-                $this->info($round ? "Round {$round->id}: {$round->status}" : 'Engine paused/disabled');
+            try {
+                $round = $engine->advance();
+                if ($this->option('once')) {
+                    $this->info($round ? "Round {$round->id}: {$round->status}" : 'Engine paused/disabled');
 
-                return self::SUCCESS;
+                    return self::SUCCESS;
+                }
+            } catch (\Throwable $e) {
+                if ($this->option('once')) {
+                    throw $e;
+                }
+                report($e);
             }
             usleep(250_000);
         } while (true);
