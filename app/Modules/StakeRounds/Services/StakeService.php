@@ -119,7 +119,7 @@ class StakeService
                     $this->fail('You already have a stake in this round.');
                 }
                 if (bccomp($this->wallet->spendable($u, config('stake_rounds.wallet')), $amount, 6) < 0) {
-                    $this->fail('Insufficient available balance (locked deposits cannot be staked).', 'amount');
+                    $this->fail('Insufficient Invest wallet balance.', 'amount');
                 }
                 $stake = Stake::create(['stake_round_id' => $round->id, 'user_id' => $u->id, 'side' => $side, 'amount' => $amount, 'status' => 'active']);
                 $this->wallet->debit($u, config('stake_rounds.wallet'), $amount, 'stake', $stake, ['round' => $round->id, 'side' => $side]);

@@ -13,6 +13,11 @@ class PlatformWalletGateway implements WalletGateway
 
     public function spendable($user, string $wallet): string
     {
+        $col = WalletService::WALLETS[$wallet] ?? null;
+        if ($col) {
+            return bcadd('0', (string) ($user->{$col} ?? '0'), 6);
+        }
+
         return $this->wallet->withdrawable($user, $wallet);
     }
 

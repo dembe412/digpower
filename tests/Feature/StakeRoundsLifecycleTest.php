@@ -224,7 +224,7 @@ class StakeRoundsLifecycleTest extends TestCase
         // Staking above 50 USD is rejected
         $this->postJson('/api/mining/enter', ['side' => 'usd', 'amount' => 51])->assertUnprocessable();
 
-        // Locked deposit cannot be staked
+        // Active deposit in Invest wallet can be staked, while exceeding Invest balance is rejected
         Deposit::create([
             'user_id' => $user->id,
             'network' => 'mtn',
@@ -233,7 +233,7 @@ class StakeRoundsLifecycleTest extends TestCase
             'confirmed_at' => now(),
             'window_ends_at' => now()->addDays(30),
         ]);
-        $this->postJson('/api/mining/enter', ['side' => 'usd', 'amount' => 10])->assertUnprocessable();
+        $this->postJson('/api/mining/enter', ['side' => 'usd', 'amount' => 10])->assertCreated();
 
         // Self-exclusion requires PIN and blocks staking
         $this->postJson('/api/mining/profile/exclude', ['days' => 7, 'pin' => '123456'])->assertOk();
