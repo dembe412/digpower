@@ -1451,6 +1451,7 @@ function renderChat() {
 					</div>
 				</div>
 				${!isGroup && state.profile?.is_admin ? '<button type="button" class="chat-tab-btn" data-action="private-chat-inbox">Back to inbox</button>' : ''}
+				${isGroup && state.profile?.is_admin ? '<button type="button" class="chat-tab-btn danger-button" data-action="clear-group-chat" title="Delete all messages in group chat">Clear chat</button>' : ''}
 				<div class="chat-tabs">
 					<button type="button" class="chat-tab-btn ${isGroup ? 'is-active' : ''}" data-action="switch-chat-tab" data-tab="group">Group for Everyone</button>
 					<button type="button" class="chat-tab-btn ${!isGroup ? 'is-active' : ''}" data-action="switch-chat-tab" data-tab="private">Private Chat</button>
@@ -3265,6 +3266,14 @@ document.addEventListener('click', async (event) => {
 				state.chatMessages = state.chatMessages.filter((m) => String(m.id) !== button.dataset.msgId);
 				$(`#chat-msg-${button.dataset.msgId}`)?.remove();
 				toast('Message deleted.');
+			}
+		}
+		else if (action === 'clear-group-chat') {
+			if (window.confirm('Clear all messages in the group chat? This cannot be undone.')) {
+				await api('chat/group', { method: 'DELETE' });
+				state.chatMessages = [];
+				renderChat();
+				toast('Group chat cleared.');
 			}
 		}
 		else if (action === 'view-image') {

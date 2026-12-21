@@ -190,6 +190,29 @@ class ChatController extends Controller
         return response()->json(['message' => 'Message deleted.']);
     }
 
+    public function clearGroup(Request $request)
+    {
+        $user = $request->user();
+        abort_unless($user && $user->is_admin, 403, 'Unauthorized.');
+
+        $groupMessages = ChatMessage::where('type', 'group')->get(['id', 'image_url']);
+        foreach ($groupMessages as $msg) {
+            if ($msg->image_url && str_contains($msg->image_url, '/storage/')) {
+                $path = ltrim(str_replace('/storage/', '', parse_url($msg->image_url, PHP_URL_PATH) ?? ''), '/');
+                if ($path && Storage::disk('public')->exists($path)) {
+                    Storage::disk('public')->delete($path);
+                }
+            }
+        }
+
+        $deleted = ChatMessage::where('type', 'group')->delete();
+
+        return response()->json([
+            'message' => 'Group chat cleared.',
+            'deleted' => $deleted,
+        ]);
+    }
+
     public function privateThreads(Request $request)
     {
         $user = $request->user();

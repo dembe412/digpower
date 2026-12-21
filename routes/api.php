@@ -45,6 +45,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     Route::post('chat/messages', [ChatController::class, 'send'])->middleware('throttle:60,1');
     Route::delete('chat/messages/{id}', [ChatController::class, 'delete']);
+    Route::delete('chat/group', [ChatController::class, 'clearGroup']);
     Route::get('chat/messages/{chatMessage}/image', [ChatController::class, 'image']);
 
     Route::get('home', [HomeController::class, 'index']);
