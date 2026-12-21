@@ -980,7 +980,7 @@ function renderMining(inPlaceOnly = false) {
 				<div style="display:flex;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
 					${[5, 10, 25, 50, 100].map(v => { const lv = moneyInput(v, cur); return `<button type="button" class="segment-button" data-action="set-stake-amount" data-val="${safe(lv)}">${money(v)}</button>`; }).join('')}
 				</div>
-				<div id="stake-feedback" class="stake-alert" hidden></div>
+				<div id="stake-feedback" class="stake-alert${state.stakeFeedback ? ` is-${state.stakeFeedback.type}` : ''}" ${state.stakeFeedback ? '' : 'hidden'}>${state.stakeFeedback ? safe(state.stakeFeedback.message) : ''}</div>
 				<div class="stake-side-grid">
 					<button type="button" class="primary-button stake-side-btn is-usd" data-action="stake-enter" data-side="usd">Mine Now (USD Side)</button>
 					<button type="button" class="primary-button stake-side-btn is-ugx" data-action="stake-enter" data-side="ugx">Mine Now (UGX Side)</button>
@@ -2845,8 +2845,8 @@ document.addEventListener('click', async (event) => {
 			const cur = activeCurrency();
 			const methods = (options.methods || []).filter((method) => (cur === 'UGX' ? ['mtn', 'airtel'].includes(method.key) : method.key === 'trc20'));
 			if (!methods.length) throw new Error(`No ${cur} payment options are configured. Please contact support.`);
-			const methodOptions = methods.map((method) => `<option value="${safe(method.key)}" data-number="${safe(method.number)}">${safe(method.name)}</option>`).join('');
-			showModal(`<p class="eyebrow">Product payment · ${money(product?.cost_price)}</p><h2 id="modal-title">Buy ${safe(product?.name || 'product')}</h2><p class="modal-intro">Choose a payment option and send exactly <strong>${money(product?.cost_price)}</strong>, or pay from your wallet. Your product starts earning after an administrator verifies your payment.</p><form class="form-stack" id="product-purchase-form" data-product-id="${safe(button.dataset.productId)}"><label class="form-field">Payment option<select name="payment_source" id="product-payment-source" required><option value="">Choose payment option</option>${methodOptions}<option value="invest">Invest wallet</option><option value="commission">Commission wallet</option></select></label><label class="form-field payment-number-field" id="product-payment-number-field" hidden>Payment number / wallet<input id="product-payment-number" type="text" readonly placeholder="Choose payment option above"></label><label class="form-field" id="product-transaction-field" hidden>Transaction ID<input name="transaction_id" id="product-transaction-id" maxlength="120" autocomplete="off"></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Submit purchase for approval</button></form>`, 'product-purchase');
+			const methodOptions = methods.map((method) => `<option value="${safe(method.key)}" data-number="${safe(method.number)}" data-account="${safe(method.account_name || 'DigiPowerX')}">${safe(method.name)}</option>`).join('');
+			showModal(`<p class="eyebrow">Product payment · ${money(product?.cost_price)}</p><h2 id="modal-title">Buy ${safe(product?.name || 'product')}</h2><p class="modal-intro">Choose a payment option and send exactly <strong>${money(product?.cost_price)}</strong>, or pay from your wallet. Your product starts earning after an administrator verifies your payment.</p><form class="form-stack" id="product-purchase-form" data-product-id="${safe(button.dataset.productId)}"><label class="form-field">Payment option<select name="payment_source" id="product-payment-source" required><option value="">Choose payment option</option>${methodOptions}<option value="invest">Invest wallet</option><option value="commission">Commission wallet</option></select></label><label class="form-field payment-number-field" id="product-payment-number-field" hidden>Payment number / wallet<input id="product-payment-number" type="text" readonly placeholder="Choose payment option above"></label><label class="form-field" id="product-payment-account-field" hidden>Registered name on line<input id="product-payment-account" type="text" readonly placeholder="Registered account name"></label><label class="form-field" id="product-transaction-field" hidden>Transaction ID<input name="transaction_id" id="product-transaction-id" maxlength="120" autocomplete="off"></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Submit purchase for approval</button></form>`, 'product-purchase');
 		}
 		else if (action === 'product-cashout') {
 			const options = await api('withdraw/options');
@@ -3189,6 +3189,7 @@ document.addEventListener('click', async (event) => {
 			const side = button.dataset.side;
 			const feedback = $('#stake-feedback');
 			const sideButtons = $$('[data-action="stake-enter"]');
+			state.stakeFeedback = null;
 			if (feedback) {
 				feedback.hidden = true;
 				feedback.className = 'stake-alert';
@@ -3205,12 +3206,14 @@ document.addEventListener('click', async (event) => {
 			});
 			try {
 				await api('mining/enter', { method: 'POST', body: JSON.stringify({ side, currency: activeCurrency(), amount: amountVal }) });
+				state.stakeFeedback = null;
 				toast(`Stake placed: ${amountVal} ${activeCurrency()} on ${side.toUpperCase()}`);
 				const [miningData, meData] = await Promise.all([api('mining/current'), api('me').catch(() => state.profile)]);
 				state.mining = miningData;
 				if (meData) state.profile = meData;
 				renderMining();
 			} catch (error) {
+				state.stakeFeedback = { message: error.message, type: 'error' };
 				if (feedback) {
 					feedback.textContent = error.message;
 					feedback.className = 'stake-alert is-error';
@@ -3685,11 +3688,15 @@ document.addEventListener('change', (event) => {
 		const transactionField = $('#product-transaction-field');
 		const paymentNumber = $('#product-payment-number');
 		const paymentNumberField = $('#product-payment-number-field');
+		const paymentAccount = $('#product-payment-account');
+		const paymentAccountField = $('#product-payment-account-field');
 		const isMobileMoney = ['mtn', 'airtel', 'trc20'].includes(event.target.value);
 		if (transactionId) transactionId.required = isMobileMoney;
 		if (transactionField) transactionField.hidden = !isMobileMoney;
 		if (paymentNumberField) paymentNumberField.hidden = !isMobileMoney;
 		if (paymentNumber) paymentNumber.value = isMobileMoney ? option.dataset.number : '';
+		if (paymentAccountField) paymentAccountField.hidden = !isMobileMoney;
+		if (paymentAccount) paymentAccount.value = isMobileMoney ? (option.dataset.account || 'DigiPowerX') : '';
 	}
 	if (event.target.id === 'product-saved-payout-details' && event.target.value === 'saved') {
 		const savedPayoutDetails = readProductPayoutDetails();
@@ -3767,6 +3774,7 @@ document.addEventListener('keydown', (event) => {
 document.addEventListener('input', (event) => {
 	if (event.target.id === 'stake-amount-input') {
 		state.stakeInputAmount = event.target.value;
+		state.stakeFeedback = null;
 		const feedback = $('#stake-feedback');
 		if (feedback) feedback.hidden = true;
 	}
