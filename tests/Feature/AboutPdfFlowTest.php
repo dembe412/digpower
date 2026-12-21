@@ -67,7 +67,7 @@ class AboutPdfFlowTest extends TestCase
             'kind' => 'event',
             'is_active' => 1,
             'image' => UploadedFile::fake()->image('event-banner.png'),
-        ], ['Accept' => 'application/json'])->assertOk();
+        ], ['Accept' => 'application/json'])->assertCreated();
 
         $id = $res->json('id');
         $imagePath = $res->json('image_path');

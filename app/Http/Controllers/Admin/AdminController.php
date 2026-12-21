@@ -693,7 +693,9 @@ class AdminController extends Controller
             $d['image_path'] = Storage::disk('public')->url($storedPath);
         }
 
-        return response()->json(Announcement::updateOrCreate(['id' => $announcement?->id], $d));
+        $saved = $announcement ? tap($announcement)->update($d) : Announcement::create($d);
+
+        return response()->json($saved->fresh(), $announcement ? 200 : 201);
     }
 
     public function deleteAnnouncement(Request $r, Announcement $announcement)
@@ -717,7 +719,9 @@ class AdminController extends Controller
         abort_if($r->user()->isSuperAdmin(), 403, 'Super administrators cannot edit FAQs.');
         $d = $r->validate(['question' => 'required|string|max:255', 'answer' => 'required|string', 'sort' => 'integer', 'is_active' => 'boolean']);
 
-        return response()->json(Faq::updateOrCreate(['id' => $faq?->id], $d));
+        $saved = $faq ? tap($faq)->update($d) : Faq::create($d);
+
+        return response()->json($saved->fresh(), $faq ? 200 : 201);
     }
 
     public function deleteFaq(Faq $faq)
