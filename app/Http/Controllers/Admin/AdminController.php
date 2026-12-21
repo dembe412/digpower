@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\DepositController;
 use App\Http\Controllers\WithdrawController;
 use App\Models\Announcement;
 use App\Models\AuditLog;
@@ -791,6 +792,7 @@ class AdminController extends Controller
 
         return response()->json([
             'min' => (float) WithdrawController::minWithdrawalUsd(),
+            'deposit_min' => (float) DepositController::minDepositUsd(),
             'fee_pct' => (float) WithdrawController::withdrawalFeePct(),
         ]);
     }
@@ -802,11 +804,19 @@ class AdminController extends Controller
 
         $d = $r->validate([
             'min' => ['required', 'numeric', 'gt:0', 'max:1000000'],
+            'deposit_min' => ['sometimes', 'required', 'numeric', 'gt:0', 'max:1000000'],
             'fee_pct' => ['sometimes', 'required', 'numeric', 'min:0', 'max:50'],
         ]);
 
         $minUsd = bcadd('0', (string) $d['min'], 6);
         Setting::put('withdrawal_min', ['min' => $minUsd]);
+
+        $depositMinUsd = array_key_exists('deposit_min', $d)
+            ? bcadd('0', (string) $d['deposit_min'], 6)
+            : DepositController::minDepositUsd();
+        if (array_key_exists('deposit_min', $d)) {
+            Setting::put('deposit_min', ['min' => $depositMinUsd]);
+        }
 
         $feePct = array_key_exists('fee_pct', $d)
             ? bcadd('0', (string) $d['fee_pct'], 2)
@@ -815,11 +825,16 @@ class AdminController extends Controller
             Setting::put('withdrawal_fee_pct', ['fee_pct' => $feePct]);
         }
 
-        AuditLog::record($r->user()->id, 'withdrawal_min.updated', null, ['min' => $minUsd, 'fee_pct' => $feePct]);
+        AuditLog::record($r->user()->id, 'withdrawal_min.updated', null, [
+            'min' => $minUsd,
+            'deposit_min' => $depositMinUsd,
+            'fee_pct' => $feePct,
+        ]);
 
         return response()->json([
-            'message' => 'Withdrawal settings updated successfully.',
+            'message' => 'Deposit & withdrawal settings updated successfully.',
             'min' => (float) $minUsd,
+            'deposit_min' => (float) $depositMinUsd,
             'fee_pct' => (float) $feePct,
         ]);
     }

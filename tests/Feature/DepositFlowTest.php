@@ -135,4 +135,38 @@ class DepositFlowTest extends TestCase
             ->assertJsonPath('txid', 'MTN-HIGH-TIER-5M');
         $this->assertSame(5000000.0, (float) $response->json('amount'));
     }
+
+    public function test_operations_admin_can_update_minimum_deposit_limit(): void
+    {
+        $opsAdmin = User::factory()->create([
+            'is_admin' => true,
+            'admin_role' => 'admin',
+            'is_active' => true,
+        ]);
+        $member = User::factory()->create(['is_active' => true]);
+
+        Sanctum::actingAs($opsAdmin);
+        $this->putJson('/api/admin/withdrawal-settings', ['min' => 5, 'deposit_min' => 15, 'fee_pct' => 7])
+            ->assertOk()
+            ->assertJsonPath('deposit_min', 15);
+
+        Sanctum::actingAs($member);
+        $this->getJson('/api/deposit/options')
+            ->assertOk()
+            ->assertJsonPath('min', 15);
+
+        $this->postJson('/api/deposits', [
+            'payment_method' => 'trc20',
+            'amount' => 10,
+            'currency' => 'USD',
+            'transaction_id' => 'DEP-BELOW-MIN',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['amount']);
+
+        $this->postJson('/api/deposits', [
+            'payment_method' => 'trc20',
+            'amount' => 15,
+            'currency' => 'USD',
+            'transaction_id' => 'DEP-AT-MIN',
+        ])->assertCreated();
+    }
 }

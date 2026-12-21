@@ -10,6 +10,17 @@ use Illuminate\Http\Request;
 
 class DepositController extends Controller
 {
+    public static function minDepositUsd(): string
+    {
+        $stored = Setting::get('deposit_min');
+        $val = is_array($stored) ? ($stored['min'] ?? null) : null;
+        if (is_numeric($val) && bccomp((string) $val, '0', 6) > 0) {
+            return bcadd('0', (string) $val, 6);
+        }
+
+        return bcadd('0', (string) config('platform.deposit.min', 5), 6);
+    }
+
     public function options(CurrencyService $currency)
     {
         $methods = Setting::get('payment_methods') ?: config('payments.methods', []);
@@ -18,7 +29,7 @@ class DepositController extends Controller
         return response()->json([
             'methods' => array_values($methods),
             'networks' => $nets,
-            'min' => config('platform.deposit.min', 5),
+            'min' => (float) self::minDepositUsd(),
             'currency' => CurrencyService::BASE,
             'rates' => $currency->rates(),
         ]);
@@ -41,7 +52,7 @@ class DepositController extends Controller
             'currency' => ['nullable', 'string', 'in:USD,EUR,UGX,usd,eur,ugx'],
         ]);
         $inputCurrency = $currency->normalize($r->input('currency', CurrencyService::BASE));
-        $minUsd = (string) config('platform.deposit.min', 5);
+        $minUsd = self::minDepositUsd();
         $minInInput = $currency->fromUsd($minUsd, $inputCurrency);
 
         $d = $r->validate([

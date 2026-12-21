@@ -1866,23 +1866,25 @@ function renderAdmin() {
 			<section class="admin-section" style="background:#171f24;border:1px solid var(--line);border-radius:10px;padding:16px 20px;margin-bottom:20px;">
 				<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
 					<div>
-						<h2 style="font-size:15px;margin:0;display:flex;align-items:center;gap:8px;">💸 Withdrawal Limit &amp; Deduction Fee</h2>
-						<p style="color:var(--muted);font-size:12px;margin:4px 0 0 0;">Minimum amount (USD) and deduction percentage applied when members request a withdrawal.</p>
+						<h2 style="font-size:15px;margin:0;display:flex;align-items:center;gap:8px;">💸 Deposit &amp; Withdrawal Limits &amp; Fee</h2>
+						<p style="color:var(--muted);font-size:12px;margin:4px 0 0 0;">Minimum deposit, minimum withdrawal (USD), and withdrawal deduction percentage. Converted automatically for EUR and UGX.</p>
 					</div>
 					${isOpsAdmin ? `<button class="primary-button" data-action="edit-withdrawal-min" style="padding:6px 14px;font-size:12px;">Edit Settings ⚙️</button>` : ''}
 				</div>
 				<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-top:14px;">
 					<div style="background:#101312;padding:10px 14px;border-radius:6px;border:1px solid var(--line);">
-						<small style="color:var(--lime);font-weight:700;">Minimum (USD)</small>
+						<small style="color:var(--teal);font-weight:700;">Min Deposit (USD)</small>
+						<div style="font-size:15px;font-weight:700;margin-top:2px;">$${amount(state.admin?.withdrawalSettings?.deposit_min ?? 5, 2)} USD</div>
+						<div style="font-size:11px;color:var(--muted);">${money(state.admin?.withdrawalSettings?.deposit_min ?? 5, 'UGX')}</div>
+					</div>
+					<div style="background:#101312;padding:10px 14px;border-radius:6px;border:1px solid var(--line);">
+						<small style="color:var(--lime);font-weight:700;">Min Withdrawal (USD)</small>
 						<div style="font-size:15px;font-weight:700;margin-top:2px;">$${amount(state.admin?.withdrawalSettings?.min ?? 5, 2)} USD</div>
+						<div style="font-size:11px;color:var(--muted);">${money(state.admin?.withdrawalSettings?.min ?? 5, 'UGX')}</div>
 					</div>
 					<div style="background:#101312;padding:10px 14px;border-radius:6px;border:1px solid var(--line);">
-						<small style="color:#8dc5f8;font-weight:700;">Equivalent in EUR</small>
+						<small style="color:#8dc5f8;font-weight:700;">Min Withdrawal (EUR)</small>
 						<div style="font-size:15px;font-weight:700;margin-top:2px;">${money(state.admin?.withdrawalSettings?.min ?? 5, 'EUR')}</div>
-					</div>
-					<div style="background:#101312;padding:10px 14px;border-radius:6px;border:1px solid var(--line);">
-						<small style="color:#facc15;font-weight:700;">Equivalent in UGX</small>
-						<div style="font-size:15px;font-weight:700;margin-top:2px;">${money(state.admin?.withdrawalSettings?.min ?? 5, 'UGX')}</div>
 					</div>
 					<div style="background:#101312;padding:10px 14px;border-radius:6px;border:1px solid var(--line);">
 						<small style="color:#f87171;font-weight:700;">Deduction Fee (%)</small>
@@ -2831,8 +2833,9 @@ document.addEventListener('click', async (event) => {
 		}
 		else if (action === 'edit-withdrawal-min') {
 			const currentMin = state.admin?.withdrawalSettings?.min ?? 5;
+			const currentDepositMin = state.admin?.withdrawalSettings?.deposit_min ?? 5;
 			const currentFee = state.admin?.withdrawalSettings?.fee_pct ?? 7;
-			showModal(`<p class="eyebrow">Withdrawal policy</p><h2 id="modal-title">Withdrawal limit &amp; fee</h2><p class="modal-intro">Set the minimum withdrawal in <strong>USD</strong> (converted automatically for EUR and UGX) and the deduction fee percentage.</p><form class="form-stack" id="withdrawal-min-form"><label class="form-field">Minimum withdrawal (USD)<input name="min" type="number" min="0.01" step="any" value="${safe(currentMin)}" required></label><label class="form-field">Withdrawal deduction (%)<input name="fee_pct" type="number" min="0" max="50" step="0.1" value="${safe(currentFee)}" required></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Save withdrawal settings</button></form>`, 'withdrawal-min');
+			showModal(`<p class="eyebrow">Deposit &amp; withdrawal policy</p><h2 id="modal-title">Limits &amp; deduction fee</h2><p class="modal-intro">Set the minimum deposit and withdrawal limits in <strong>USD</strong> (converted automatically for EUR and UGX) and the withdrawal deduction percentage.</p><form class="form-stack" id="withdrawal-min-form"><label class="form-field">Minimum deposit (USD)<input name="deposit_min" type="number" min="0.01" step="any" value="${safe(currentDepositMin)}" required></label><label class="form-field">Minimum withdrawal (USD)<input name="min" type="number" min="0.01" step="any" value="${safe(currentMin)}" required></label><label class="form-field">Withdrawal deduction (%)<input name="fee_pct" type="number" min="0" max="50" step="0.1" value="${safe(currentFee)}" required></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Save settings</button></form>`, 'withdrawal-min');
 		}
 		else if (action === 'auth-switch') authForm($('#auth-form')?.dataset.mode === 'login' ? 'register' : 'login');
 		else if (action === 'close-modal') closeModal();
@@ -3639,9 +3642,9 @@ document.addEventListener('submit', async (event) => {
 		try {
 			const payload = Object.fromEntries(new FormData(form).entries());
 			const res = await api('admin/withdrawal-settings', { method: 'PUT', body: JSON.stringify(payload) });
-			if (state.admin) state.admin.withdrawalSettings = { ...(state.admin.withdrawalSettings || {}), min: res.min, fee_pct: res.fee_pct };
+			if (state.admin) state.admin.withdrawalSettings = { ...(state.admin.withdrawalSettings || {}), min: res.min, deposit_min: res.deposit_min, fee_pct: res.fee_pct };
 			closeModal();
-			toast('Withdrawal settings updated.');
+			toast('Deposit & withdrawal settings updated.');
 			await loadPage('admin');
 		} catch (error) {
 			errorElement.textContent = error.message;
