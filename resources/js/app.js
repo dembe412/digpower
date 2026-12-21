@@ -506,10 +506,10 @@ function renderTopMinersHtml(topMinersList = []) {
 					<span class="coin-badge" style="background:#25D36620;color:#25D366;border-color:#25D36650;">⚡</span>
 					<div>
 						<h3>Top Miners &amp; Round Leaders</h3>
-						<p>Real-time Stake Rounds winners, hashrate and mining output</p>
+						<p>Real-time The Mine winners, hashrate and mining output</p>
 					</div>
 				</div>
-				<button class="primary-button" data-page="mining" style="padding:6px 14px;font-size:11px;min-height:30px;">Enter Stake Rounds ⚡</button>
+				<button class="primary-button" data-page="mining" style="padding:6px 14px;font-size:11px;min-height:30px;">Enter The Mine ⚡</button>
 			</div>
 			${podiumHtml}
 			<div class="miners-list-table">
@@ -941,7 +941,7 @@ function renderMining(inPlaceOnly = false) {
 
 	let arenaBody = '';
 	if (!state.token) {
-		arenaBody = `<div class="empty-state">Sign in to participate in Stake Rounds.<br><br><button class="primary-button" data-action="auth">Sign in ${icon('arrow')}</button></div>`;
+		arenaBody = `<div class="empty-state">Sign in to participate in The Mine.<br><br><button class="primary-button" data-action="auth">Sign in ${icon('arrow')}</button></div>`;
 	} else if (!isAdult) {
 		arenaBody = `<div class="info-banner"><span>${icon('shield')}</span><span><strong>Age Verification Required:</strong> You must confirm you are 18+ to enter rounds.</span></div>
 			<button class="primary-button" data-action="stake-confirm-adult-modal">Confirm 18+ to Play</button>`;
@@ -1084,7 +1084,7 @@ function renderMining(inPlaceOnly = false) {
 		<section id="mining-arena-section" class="mining-hero" style="display:block;margin-bottom:16px;">
 			<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:14px;">
 				<div style="display:flex;align-items:center;gap:10px;">
-					<strong>${safe(mining?.name || 'Stake Rounds')}</strong>
+					<strong>The Mine</strong>
 					<span id="mining-status-badge">${statusBadge}</span>
 				</div>
 				${round?.server_seed_hash ? `<small id="mining-seed-hash" style="color:var(--muted);font-family:monospace;" title="Committed before round opens">Seed: ${safe(round.server_seed_hash.slice(0, 16))}...</small>` : ''}
@@ -1989,7 +1989,7 @@ function renderAdmin() {
 			<section class="admin-section">
 				<div class="section-heading" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
 					<div>
-						<h2>⚡ Stake Rounds Mining Engine &amp; Strategy</h2>
+						<h2>⚡ The Mine Engine &amp; Strategy</h2>
 						<p>Real-time simulated mining rounds, provably fair engine parameters, and platform risk margins.</p>
 					</div>
 					<div style="display:flex;align-items:center;gap:10px;">
@@ -2970,7 +2970,7 @@ document.addEventListener('click', async (event) => {
 		else if (action === 'toggle-stake-pause') {
 			const currentlyPaused = button.dataset.paused === '1';
 			const newPaused = !currentlyPaused;
-			if (!window.confirm(`${newPaused ? 'Pause' : 'Resume'} the Stake Rounds mining engine?`)) return;
+			if (!window.confirm(`${newPaused ? 'Pause' : 'Resume'} The Mine engine?`)) return;
 			try {
 				await api('admin/stake/pause', { method: 'POST', body: JSON.stringify({ paused: newPaused }) });
 				toast(newPaused ? 'Mining engine paused.' : 'Mining engine resumed.');
@@ -3242,13 +3242,13 @@ document.addEventListener('click', async (event) => {
 				const y = nowYear - i;
 				return `<option value="${y}">${y}</option>`;
 			}).join('');
-			showModal(`<p class="eyebrow">Age verification</p><h2 id="modal-title">Confirm 18+ to Play</h2><p class="modal-intro">Stake Rounds is a game of chance. You must be at least 18 years old to take part.</p><form class="form-stack" id="stake-confirm-adult-form"><div class="form-field"><span>Date of Birth</span><div style="display:grid;grid-template-columns:1fr 1.25fr 1.25fr;gap:8px;"><select name="dob_day" aria-label="Day" required><option value="">Day</option>${dayOpts}</select><select name="dob_month" aria-label="Month" required><option value="">Month</option>${monthOpts}</select><select name="dob_year" aria-label="Year" required><option value="">Year</option>${yearOpts}</select></div></div><label class="form-check"><input type="checkbox" name="accept" required><span>I confirm I am 18+ and accept the rules and risks.</span></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Confirm 18+</button></form>`, 'adult-confirm');
+			showModal(`<p class="eyebrow">Age verification</p><h2 id="modal-title">Confirm 18+ to Play</h2><p class="modal-intro">The Mine is a game of chance. You must be at least 18 years old to take part.</p><form class="form-stack" id="stake-confirm-adult-form"><div class="form-field"><span>Date of Birth</span><div style="display:grid;grid-template-columns:1fr 1.25fr 1.25fr;gap:8px;"><select name="dob_day" aria-label="Day" required><option value="">Day</option>${dayOpts}</select><select name="dob_month" aria-label="Month" required><option value="">Month</option>${monthOpts}</select><select name="dob_year" aria-label="Year" required><option value="">Year</option>${yearOpts}</select></div></div><label class="form-check"><input type="checkbox" name="accept" required><span>I confirm I am 18+ and accept the rules and risks.</span></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Confirm 18+</button></form>`, 'adult-confirm');
 		}
 		else if (action === 'stake-limit-modal') {
 			showModal(`<p class="eyebrow">Responsible gaming</p><h2 id="modal-title">Set Daily Stake Limit</h2><p class="modal-intro">Lowering limits applies immediately; raising limits applies after a 24-hour cooling-off period.</p><form class="form-stack" id="stake-limit-form"><label class="form-field">Daily limit (${safe(activeCurrency())})<input type="number" min="0.01" step="any" name="daily_limit" value="${safe(moneyInput(state.mining?.limits?.daily_limit || 100))}" required></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Save Limit</button></form>`, 'stake-limit');
 		}
 		else if (action === 'stake-exclude-modal') {
-			showModal(`<p class="eyebrow">Responsible gaming</p><h2 id="modal-title">Self-Exclusion</h2><p class="modal-intro">Excluding locks you out of Stake Rounds for the selected period. This cannot be shortened or cancelled.</p><form class="form-stack" id="stake-exclude-form"><label class="form-field">Exclusion Duration<select name="days"><option value="1">24 Hours</option><option value="7">7 Days</option><option value="30">30 Days</option><option value="90">90 Days</option><option value="180">180 Days</option><option value="365">365 Days</option></select></label>${state.profile?.has_pin ? '<label class="form-field">Security PIN<input name="pin" type="password" inputmode="numeric" maxlength="6" required></label>' : ''}<p class="form-note" data-form-error></p><button class="primary-button" style="background:#e55353;" type="submit">Confirm Self-Exclusion</button></form>`, 'stake-exclude');
+			showModal(`<p class="eyebrow">Responsible gaming</p><h2 id="modal-title">Self-Exclusion</h2><p class="modal-intro">Excluding locks you out of The Mine for the selected period. This cannot be shortened or cancelled.</p><form class="form-stack" id="stake-exclude-form"><label class="form-field">Exclusion Duration<select name="days"><option value="1">24 Hours</option><option value="7">7 Days</option><option value="30">30 Days</option><option value="90">90 Days</option><option value="180">180 Days</option><option value="365">365 Days</option></select></label>${state.profile?.has_pin ? '<label class="form-field">Security PIN<input name="pin" type="password" inputmode="numeric" maxlength="6" required></label>' : ''}<p class="form-note" data-form-error></p><button class="primary-button" style="background:#e55353;" type="submit">Confirm Self-Exclusion</button></form>`, 'stake-exclude');
 		}
 		else if (action === 'claim') { const result = await api('mining/claim', { method: 'POST', body: JSON.stringify({}) }).catch(() => ({ claimed: 0 })); toast(`Claimed ${money(result.claimed)}.`); await loadPage('mining'); }
 		else if (action === 'forex-convert-modal') {
