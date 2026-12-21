@@ -660,16 +660,53 @@ class AdminController extends Controller
     }
 
     // ---- Content
+    public function announcements(Request $r)
+    {
+        abort_unless($r->user()->canAccessTransactions(), 403, 'Unauthorized.');
+
+        return response()->json(Announcement::latest()->get());
+    }
+
     public function saveAnnouncement(Request $r, ?Announcement $announcement = null)
     {
         abort_if($r->user()->isSuperAdmin(), 403, 'Super administrators cannot edit announcements.');
-        $d = $r->validate(['title' => 'required|string|max:255', 'body' => 'nullable|string', 'kind' => 'required|in:ticker,event,notice', 'is_active' => 'boolean', 'starts_at' => 'nullable|date', 'ends_at' => 'nullable|date']);
+        abort_unless($r->user()->isOperationsAdmin(), 403, 'Only operational administrators can edit announcements.');
+        $d = $r->validate([
+            'title' => 'required|string|max:255',
+            'body' => 'nullable|string',
+            'kind' => 'required|in:ticker,event,notice',
+            'is_active' => 'boolean',
+            'starts_at' => 'nullable|date',
+            'ends_at' => 'nullable|date',
+            'image' => 'nullable|image|mimes:jpeg,png,jpg,webp,gif|max:5120',
+        ]);
+        unset($d['image']);
+
+        if ($r->hasFile('image')) {
+            if ($announcement && $announcement->image_path && str_contains($announcement->image_path, '/storage/announcements/')) {
+                $oldPath = ltrim(str_replace('/storage/', '', parse_url($announcement->image_path, PHP_URL_PATH) ?? ''), '/');
+                if ($oldPath && Storage::disk('public')->exists($oldPath)) {
+                    Storage::disk('public')->delete($oldPath);
+                }
+            }
+            $storedPath = $r->file('image')->store('announcements', 'public');
+            $d['image_path'] = Storage::disk('public')->url($storedPath);
+        }
 
         return response()->json(Announcement::updateOrCreate(['id' => $announcement?->id], $d));
     }
 
-    public function deleteAnnouncement(Announcement $announcement)
+    public function deleteAnnouncement(Request $r, Announcement $announcement)
     {
+        abort_if($r->user()->isSuperAdmin(), 403, 'Super administrators cannot delete announcements.');
+        abort_unless($r->user()->isOperationsAdmin(), 403, 'Only operational administrators can delete announcements.');
+
+        if ($announcement->image_path && str_contains($announcement->image_path, '/storage/announcements/')) {
+            $oldPath = ltrim(str_replace('/storage/', '', parse_url($announcement->image_path, PHP_URL_PATH) ?? ''), '/');
+            if ($oldPath && Storage::disk('public')->exists($oldPath)) {
+                Storage::disk('public')->delete($oldPath);
+            }
+        }
         $announcement->delete();
 
         return response()->noContent();

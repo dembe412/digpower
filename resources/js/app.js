@@ -2086,10 +2086,22 @@ function renderAdmin() {
 				<form id="admin-announcement-form" class="admin-form">
 					<label class="form-field">Title<input name="title" required maxlength="255" ${!isOpsAdmin ? 'disabled' : ''}></label>
 					<label class="form-field">Message<textarea name="body" rows="3" ${!isOpsAdmin ? 'disabled' : ''}></textarea></label>
-					<label class="form-field">Type<select name="kind" ${!isOpsAdmin ? 'disabled' : ''}><option value="ticker">Ticker</option><option value="event">Event</option><option value="notice">Notice</option></select></label>
+					<label class="form-field">Type<select name="kind" ${!isOpsAdmin ? 'disabled' : ''}><option value="event">Event (with image)</option><option value="ticker">Ticker</option><option value="notice">Notice</option></select></label>
+					<label class="form-field">Image (optional, from your device)<input id="announcement-image-file" name="image" type="file" accept="image/*" ${!isOpsAdmin ? 'disabled' : ''}></label>
 					<label class="form-check"><input name="is_active" type="checkbox" checked ${!isOpsAdmin ? 'disabled' : ''}><span>Visible to clients</span></label>
 					${isOpsAdmin ? `<button class="primary-button" type="submit">Publish Announcement</button>` : ''}
 				</form>
+				<div class="admin-table" style="margin-top:16px;">
+					${(state.admin?.announcements || []).map((a) => `
+						<div class="admin-table-row">
+							<div style="display:flex;align-items:center;gap:10px;min-width:0;">
+								${a.image_path ? `<img class="mini-lock-thumb" src="${safe(a.image_path)}" alt="">` : ''}
+								<div style="min-width:0;"><strong>${safe(a.title)}</strong><div style="font-size:11px;color:var(--muted);">${safe(a.kind)} · ${a.is_active ? 'Active' : 'Hidden'}</div></div>
+							</div>
+							<span>${isOpsAdmin ? `<button type="button" class="text-button danger-button" data-action="delete-announcement" data-announcement-id="${safe(a.id)}">Delete</button>` : '—'}</span>
+						</div>
+					`).join('') || emptyPanel('No announcements published yet.')}
+				</div>
 			</section>
 		`;
 	} else if (activeTab === 'admins' && isSuperAdmin) {
@@ -2255,6 +2267,7 @@ async function loadPage(page = state.page) {
 				reqs.push(api('admin/payment-methods').catch(() => ({})));
 				reqs.push(api('admin/currency-rates').catch(() => ({})));
 				reqs.push(api('admin/withdrawal-settings').catch(() => ({})));
+				reqs.push(api('admin/announcements').catch(() => []));
 			}
 			if (role === 'super_admin') {
 				reqs.push(api('super-admin/admins').catch(() => []));
@@ -2279,9 +2292,10 @@ async function loadPage(page = state.page) {
 				state.admin.currencyRates = results[10]?.rates || null;
 				if (results[10]?.rates) syncCurrencyRates(results[10]);
 				state.admin.withdrawalSettings = results[11] || { min: 5 };
+				state.admin.announcements = results[12] || [];
 			}
 			if (role === 'super_admin') {
-				state.admin.adminsList = results[12] || [];
+				state.admin.adminsList = results[13] || [];
 			}
 		}
 		else if (page === 'mining' && state.token) {
@@ -2641,7 +2655,8 @@ async function startAction(action, options = {}) {
 		const result = await api(action);
 		let content = '';
 		if (action === 'events') {
-			content = (Array.isArray(result) ? result : result.data || []).map((item) => `<div class="faq-item"><strong>${safe(item.title)}</strong><p>${safe(item.body || item.content || '')}</p></div>`).join('');
+			const isOpsAdmin = Boolean(state.profile?.is_admin && !state.profile?.is_super_admin);
+			content = (Array.isArray(result) ? result : result.data || []).map((item) => `<div class="faq-item"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;"><strong>${safe(item.title)}</strong>${isOpsAdmin ? `<button type="button" class="text-button danger-button" data-action="delete-announcement" data-announcement-id="${safe(item.id)}" data-from-events="1">Delete</button>` : ''}</div>${item.body || item.content ? `<p>${safe(item.body || item.content)}</p>` : ''}${item.image_path ? `<img src="${safe(item.image_path)}" alt="${safe(item.title)}" style="width:100%;max-height:240px;object-fit:cover;border-radius:6px;margin-top:8px;">` : ''}</div>`).join('');
 		} else if (action === 'app') {
 			const downloadUrl = typeof result === 'string' ? result : result?.download_url;
 			const validUrl = downloadUrl && /^https?:\/\//i.test(downloadUrl);
@@ -3338,6 +3353,14 @@ document.addEventListener('click', async (event) => {
 			state.chatAttachmentPreview = null;
 			renderChatInputPreview();
 		}
+		else if (action === 'delete-announcement') {
+			if (window.confirm('Delete this announcement?')) {
+				await api(`admin/announcements/${button.dataset.announcementId}`, { method: 'DELETE' });
+				toast('Announcement deleted.');
+				if (button.dataset.fromEvents) await startAction('events');
+				else await loadPage('admin');
+			}
+		}
 		else if (action === 'delete-chat-message') {
 			if (window.confirm('Delete this message?')) {
 				await api(`chat/messages/${button.dataset.msgId}`, { method: 'DELETE' });
@@ -3477,11 +3500,20 @@ document.addEventListener('submit', async (event) => {
 		finally { button.disabled = false; }
 	} else if (form.id === 'admin-announcement-form') {
 		event.preventDefault();
-		const data = Object.fromEntries(new FormData(form).entries());
+		const button = $('button[type="submit"]', form);
+		if (button) button.disabled = true;
+		const fd = new FormData();
+		fd.append('title', form.elements.title.value || '');
+		fd.append('body', form.elements.body.value || '');
+		fd.append('kind', form.elements.kind.value || 'event');
+		fd.append('is_active', form.elements.is_active?.checked ? '1' : '0');
+		const imgFile = $('#announcement-image-file', form)?.files?.[0];
+		if (imgFile) fd.append('image', imgFile);
 		try {
-			await api('admin/announcements', { method: 'POST', body: JSON.stringify({ ...data, is_active: data.is_active === 'on' }) });
+			await api('admin/announcements', { method: 'POST', body: fd });
 			form.reset(); toast('Announcement published.'); await loadPage('admin');
 		} catch (error) { toast(error.message); }
+		finally { if (button) button.disabled = false; }
 	}
 	else if (form.id === 'admin-stake-settings-form') {
 		event.preventDefault();

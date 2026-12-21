@@ -121,6 +121,7 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'admin'])->group(f
     Route::post('purchases/{purchase}/activate', [AdminController::class, 'activatePurchase']);
     Route::post('purchases/{purchase}/reject', [AdminController::class, 'rejectPurchase']);
 
+    Route::get('announcements', [AdminController::class, 'announcements']);
     Route::post('announcements', [AdminController::class, 'saveAnnouncement']);
     Route::post('about/pdf', [AdminController::class, 'uploadAboutPdf']);
     Route::put('announcements/{announcement}', [AdminController::class, 'saveAnnouncement']);

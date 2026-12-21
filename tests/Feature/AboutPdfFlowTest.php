@@ -49,4 +49,35 @@ class AboutPdfFlowTest extends TestCase
         $this->assertStringContainsString('application/pdf', (string) $download->headers->get('Content-Type'));
         $this->assertStringContainsString('digipowerx-system.pdf', (string) $download->headers->get('Content-Disposition'));
     }
+
+    public function test_admin_can_publish_event_with_image_and_delete_it(): void
+    {
+        Storage::fake('public');
+
+        $opsAdmin = User::factory()->create([
+            'is_active' => true,
+            'is_admin' => true,
+            'admin_role' => 'admin',
+        ]);
+
+        Sanctum::actingAs($opsAdmin);
+        $res = $this->post('/api/admin/announcements', [
+            'title' => 'Weekend Mining Bonus',
+            'body' => 'Special bonus rates live now.',
+            'kind' => 'event',
+            'is_active' => 1,
+            'image' => UploadedFile::fake()->image('event-banner.png'),
+        ], ['Accept' => 'application/json'])->assertOk();
+
+        $id = $res->json('id');
+        $imagePath = $res->json('image_path');
+        $this->assertStringContainsString('/storage/announcements/', $imagePath);
+
+        $this->getJson('/api/events')
+            ->assertOk()
+            ->assertJsonFragment(['title' => 'Weekend Mining Bonus', 'image_path' => $imagePath]);
+
+        $this->deleteJson("/api/admin/announcements/{$id}")->assertNoContent();
+        $this->assertDatabaseMissing('announcements', ['id' => $id]);
+    }
 }
