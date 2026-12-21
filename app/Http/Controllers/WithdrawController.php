@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
+use App\Models\Setting;
 use App\Models\Withdrawal;
 use App\Services\CurrencyService;
 use App\Services\WalletService;
@@ -15,15 +16,37 @@ class WithdrawController extends Controller
 {
     use Concerns;
 
+    public static function minWithdrawalUsd(): string
+    {
+        $stored = Setting::get('withdrawal_min');
+        $val = is_array($stored) ? ($stored['min'] ?? null) : null;
+        if (is_numeric($val) && bccomp((string) $val, '0', 6) > 0) {
+            return bcadd('0', (string) $val, 6);
+        }
+
+        return bcadd('0', (string) config('platform.withdrawal.min', 5), 6);
+    }
+
+    public static function withdrawalFeePct(): string
+    {
+        $stored = Setting::get('withdrawal_fee_pct');
+        $val = is_array($stored) ? ($stored['fee_pct'] ?? null) : null;
+        if (is_numeric($val) && bccomp((string) $val, '0', 6) >= 0) {
+            return bcadd('0', (string) $val, 6);
+        }
+
+        return bcadd('0', (string) config('platform.withdrawal.fee_pct', 7), 6);
+    }
+
     public function options(Request $r, WalletService $wallet, CurrencyService $currency)
     {
         $u = $r->user();
 
         return response()->json([
-            'min' => config('platform.withdrawal.min', 5),
+            'min' => (float) self::minWithdrawalUsd(),
             'currency' => CurrencyService::BASE,
             'rates' => $currency->rates(),
-            'fee_pct' => config('platform.withdrawal.fee_pct'),
+            'fee_pct' => (float) self::withdrawalFeePct(),
             'providers' => [
                 ['key' => 'mtn', 'name' => 'MTN Mobile Money'],
                 ['key' => 'airtel', 'name' => 'Airtel Money'],
@@ -47,7 +70,7 @@ class WithdrawController extends Controller
             'currency' => ['nullable', 'string', 'in:USD,EUR,UGX,usd,eur,ugx'],
         ]);
         $inputCurrency = $currency->normalize($r->input('currency', CurrencyService::BASE));
-        $minUsd = (string) config('platform.withdrawal.min', 5);
+        $minUsd = self::minWithdrawalUsd();
         $minInInput = $currency->fromUsd($minUsd, $inputCurrency);
 
         $d = $r->validate([
@@ -78,7 +101,7 @@ class WithdrawController extends Controller
         $submittedAmount = bcadd((string) $d['amount'], '0', 6);
         $amount = $currency->toUsd($submittedAmount, $inputCurrency);
         $rate = $currency->rateFor($inputCurrency);
-        $fee = bcdiv(bcmul($amount, (string) config('platform.withdrawal.fee_pct'), 8), '100', 6);
+        $fee = bcdiv(bcmul($amount, self::withdrawalFeePct(), 8), '100', 6);
         $net = bcsub($amount, $fee, 6);
         $payoutAmount = $currency->fromUsd($net, $inputCurrency);
 

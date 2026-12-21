@@ -2,7 +2,7 @@
     $baseUrl = rtrim((string) config('app.url', 'https://digpowerx.com'), '/');
     $canonicalUrl = $baseUrl.'/';
     $siteName = (string) config('platform.name', 'DigiPowerX');
-    $metaDescription = 'DigiPowerX — Digital mineral mining products, live exchange rates, VIP memberships, and community referral rewards with transparent administration.';
+    $metaDescription = 'DigiPowerX — Digital mineral mining products, live exchange rates, and community referral rewards with transparent administration.';
     $ogImage = $baseUrl.'/images/products/mining/diamond.webp';
     $gscVerificationToken = trim((string) config('services.google_search_console.verification_token', ''));
     $structuredData = [
@@ -70,7 +70,6 @@
                 <button class="top-nav-item is-active" data-page="home"><span data-icon="home"></span><span>Home</span></button>
                 <button class="top-nav-item" data-page="products"><span data-icon="vip"></span><span>Products</span></button>
                 <button class="top-nav-item" data-page="mining"><span data-icon="mining"></span><span>Mining</span></button>
-                <button class="top-nav-item" data-page="vip"><span data-icon="vip"></span><span>VIP</span></button>
                 <button class="top-nav-item" data-page="chat"><span data-icon="chat"></span><span>Chat</span></button>
                 <button class="top-nav-item" data-page="team"><span data-icon="team"></span><span>Team</span></button>
                 <button class="top-nav-item" data-page="me"><span data-icon="user"></span><span>Account</span></button>

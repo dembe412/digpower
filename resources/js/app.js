@@ -584,7 +584,7 @@ function renderHome() {
 		</section>
 		<section class="home-grid page-enter" aria-label="Account overview"><article class="panel wallet-panel"><div class="wallet-top"><span class="label">Total assets (${safe(cur)})</span><button class="icon-button" data-action="toggle-balance" aria-label="Toggle balance visibility">${icon('eye')}</button></div><div class="wallet-total">${balance(wallet?.total_assets)}</div><div class="wallet-breakdown"><div><strong>${balance(wallet?.invest)}</strong><span>Invest wallet</span></div><div><strong>${balance(wallet?.commission)}</strong><span>Commission wallet</span></div></div>${sessionPrompt()}</article>
 			<article class="panel vip-panel"><div><div class="vip-panel-top"><span class="label">${activeEquipment ? 'Active Equipment' : 'Product'}</span><span class="vip-symbol">${icon('vip')}</span></div><div class="vip-tier">${safe(activeEquipment?.product_name || vip?.name || 'Choose a product')}</div><div class="vip-meta">${activeEquipment ? `Indicative: ${money(activeEquipment.daily_income)}/day · Active` : vip ? `Level ${safe(vip.level)} · ${money(vip.deposit_amount)} active` : 'Explore products and choose a plan that fits you.'}</div></div><button class="panel-link" data-page="products"><span>Explore products</span>${icon('arrow')}</button></article></section>
-		<section class="quick-actions page-enter" aria-label="Quick actions">${[['deposit', 'Deposit', 'Add funds', 'deposit'], ['withdraw', 'Withdraw', 'Request payout', 'withdraw'], ['vip', 'VIP', 'Membership levels', 'vip'], ['events', 'Events', 'Platform updates', 'event'], ['faq', 'FAQ', 'Help center', 'help'], ['invite', 'Invite', 'Earn with referrals', 'invite'], ['about', 'About', 'Learn more', 'about'], ['app', 'App', 'Download app', 'app']].map(([action, label, subtitle, iconName]) => `<button class="quick-action" ${action === 'vip' ? 'data-page="vip"' : `data-action="${action}"`}><span class="quick-action-icon">${icon(iconName)}</span><span><strong>${label}</strong><small>${subtitle}</small></span></button>`).join('')}</section>
+		<section class="quick-actions page-enter" aria-label="Quick actions">${[['deposit', 'Deposit', 'Add funds', 'deposit'], ['withdraw', 'Withdraw', 'Request payout', 'withdraw'], ['events', 'Events', 'Platform updates', 'event'], ['faq', 'FAQ', 'Help center', 'help'], ['invite', 'Invite', 'Earn with referrals', 'invite'], ['about', 'About', 'Learn more', 'about'], ['app', 'App', 'Download app', 'app']].map(([action, label, subtitle, iconName]) => `<button class="quick-action" data-action="${action}"><span class="quick-action-icon">${icon(iconName)}</span><span><strong>${label}</strong><small>${subtitle}</small></span></button>`).join('')}</section>
 		${home ? `<section class="section-heading"><div><h2>Withdraw log</h2><p>Recent opt-in member withdrawals</p></div></section><section class="withdraw-list">${withdrawals || emptyPanel('No public withdrawals yet.')}</section>` : ''}
 		<section class="section-heading"><div><h2>Currencies &amp; conversion rates</h2><p>Official USD, EUR &amp; UGX conversion rates</p></div><button class="text-button" data-action="choose-currency">Change currency (${safe(cur)})</button></section>
 		<section class="market-assets">${miningForexCard}</section>
@@ -595,35 +595,13 @@ function renderHome() {
 }
 
 function renderProducts() {
-	const levels = state.vip?.levels || [];
-	const isVipPage = state.page === 'vip';
 	const cur = activeCurrency();
-	if (!isVipPage) {
-		const cards = state.products.map((product, index) => {
-			const owned = state.ownedProducts.find((purchase) => purchase.product_id === product.id && ['pending', 'active'].includes(purchase.status));
-			const action = owned ? `<span class="product-status">${safe(owned.status === 'active' ? 'Active product' : 'Awaiting admin approval')}</span>` : `<button class="primary-button product-action" data-action="${state.token ? 'product-purchase' : 'auth'}" data-product-id="${safe(product.id)}">${state.token ? `Buy · ${money(product.cost_price)}` : 'Sign in to buy'} ${icon('arrow')}</button>`;
-			return `<article class="product-card page-enter"><div class="product-card-visual" style="--product-image: url('${safe(product.image_path)}')"><img class="product-image" src="${safe(product.image_path)}" alt="${safe(product.name)} mineral product"><span class="product-number">PRODUCT ${String(index + 1).padStart(2, '0')}</span></div><div class="product-card-body"><div class="product-card-heading"><div><p class="eyebrow">Mineral product</p><h2>${safe(product.name)}</h2></div><span class="product-badge">${safe(product.code)}</span></div><p class="product-description">${safe(product.tagline || 'Activation after payment verification.')}</p><div class="product-details"><div><span>Product price</span><strong>${money(product.cost_price)}</strong></div><div><span>Indicative daily</span><strong>${money(product.daily_income)}/day</strong></div><div><span>Duration</span><strong>${product.duration_days ? `${safe(product.duration_days)} days` : 'Open'}</strong></div></div>${action}</div></article>`;
-		}).join('');
-		$('#page-content').innerHTML = `${heading('Products', 'Mineral products', `Prices and daily earnings shown in ${cur}. Pay from your wallet or send the converted amount and submit your transaction ID.`)}<section class="product-grid">${cards || emptyPanel('No products are currently available.')}</section>`;
-		renderIcons(); setNav(); return;
-	}
-	const pageTitle = isVipPage ? 'VIP levels' : 'Products';
-	const pageKicker = isVipPage ? 'Membership' : 'Products';
-	const pageSubtitle = isVipPage ? 'Explore membership levels and mining windows.' : 'Explore deposit products and mining windows.';
-	const productLevels = levels.filter((level) => Number(level.level) > 0);
-	const vipLevels = levels.length ? levels : [{ level: 0, name: 'No equipment', min_deposit: 0, mining_window: '—', rebate_rates: {} }];
-	const rows = vipLevels.map((level) => `<div class="list-row"><span><b class="level-badge">LV ${safe(level.level)}</b></span><strong>${safe(level.name)}</strong><span>${Number(level.level) === 0 ? money(0) : money(level.min_deposit)}${level.max_deposit ? ` – ${money(level.max_deposit)}` : Number(level.level) === 0 ? '' : '+'}</span><span>${safe(level.mining_window || '—')}</span><span class="vip-rebate">${Object.entries(level.rebate_rates || {}).map(([key, value]) => `<b>${safe(key)} ${safe(value)}%</b>`).join('') || 'No rebate'}</span></div>`).join('');
-	const packages = (state.vip?.packages || []).map((pkg) => { const image = pkg.image_path || productImages[pkg.level] || productImages[1]; return `<article class="product-card page-enter"><div class="product-card-visual" style="--product-image: url('${safe(image)}')"><img class="product-image" src="${safe(image)}" alt="${safe(pkg.name)} VIP membership"><span class="product-number">VIP ${safe(pkg.level)}</span></div><div class="product-card-body"><div class="product-card-heading"><div><p class="eyebrow">VIP membership</p><h2>${safe(pkg.name)}</h2></div><span class="product-badge">${money(pkg.price)}</span></div><p class="product-description">${safe(pkg.tagline || 'Qualified members receive a monthly salary for the active term.')}</p><div class="product-details"><div><span>Recharge needed</span><strong>${money(pkg.recharge_requirement)}</strong></div><div><span>Team requirement</span><strong>${pkg.required_members.map((count, i) => `L${i + 1}: ${count}`).join(' · ')}</strong></div><div><span>Monthly salary</span><strong>${money(pkg.monthly_salary)} / mo</strong></div></div>${state.token ? `<button class="primary-button product-action" data-action="vip-purchase" data-level-id="${safe(pkg.id)}">Apply for VIP ${icon('arrow')}</button>` : '<button class="primary-button" data-action="auth">Sign in to apply</button>'}</div></article>` }).join('');
-	if (isVipPage) {
-		$('#page-content').innerHTML = `${heading('VIP membership', 'Membership packages', `Prices and monthly salaries shown in ${cur}. Own an active mineral product, meet the recharge target, and build a qualified team.`)}<section class="product-grid">${packages || emptyPanel('No VIP packages are currently available.')}</section>`;
-		renderIcons(); setNav(); return;
-	}
-	const cards = productLevels.map((level, index) => { const image = productImages[level.level] || productImages[1]; return `<article class="product-card product-level-${safe(level.level)} page-enter"><div class="product-card-visual" style="--product-image: url('${safe(image)}')"><img class="product-image" src="${safe(image)}" alt="${safe(level.name)} mineral product"><span class="product-number">PRODUCT ${String(index + 1).padStart(2, '0')}</span></div><div class="product-card-body"><div class="product-card-heading"><div><p class="eyebrow">Mining product</p><h2>${safe(level.name)}</h2></div><span class="product-badge">LV ${safe(level.level)}</span></div><p class="product-description">Activate this plan with a qualifying deposit and receive hashrate based on your active principal.</p><div class="product-details"><div><span>Starting deposit</span><strong>${money(level.min_deposit)}</strong></div><div><span>Mining window</span><strong>${safe(level.mining_window || 'Forever')}</strong></div><div><span>Target yield</span><strong>${amount(level.target_yield_pct, 2)}%</strong></div></div><button class="primary-button product-action" data-action="product-deposit" data-product-min="${safe(moneyInput(level.min_deposit))}" data-product-name="${safe(level.name)}">${state.token ? 'Choose this product' : 'Sign in to choose'} ${icon('arrow')}</button></div></article>` }).join('');
-	const content = isVipPage
-		? `<div class="metric-grid"><div class="metric-card"><span>Your current level</span><strong>${safe(state.vip?.current?.name || 'Sign in')}</strong></div><div class="metric-card"><span>Active deposits</span><strong>${state.vip?.current ? money(state.vip.current.deposit_amount) : '—'}</strong></div><div class="metric-card"><span>Hashrate</span><strong>${state.vip?.current ? amount(state.vip.current.hashrate, 3) : '—'}</strong></div><div class="metric-card"><span>Indicative daily</span><strong>${state.vip?.current ? money(state.vip.current.estimated_daily) : '—'}</strong></div></div><section class="section-heading"><div><h2>Membership tiers</h2><p>Deposit ranges, mining windows and referral rebates</p></div></section><section class="panel list-panel"><div class="list-row vip-table-head"><span class="label">Level</span><span class="label">Tier</span><span class="label">Deposit range</span><span class="label">Mining window</span><span class="label">Rebates</span></div>${rows || emptyPanel('No membership levels are configured.')}</section>`
-		: `<section class="product-grid">${cards || emptyPanel('No products are configured.')}</section>`;
-	$('#page-content').innerHTML = `${heading(pageKicker, pageTitle, pageSubtitle)}
-		${content}`;
+	const cards = state.products.map((product, index) => {
+		const owned = state.ownedProducts.find((purchase) => purchase.product_id === product.id && ['pending', 'active'].includes(purchase.status));
+		const action = owned ? `<span class="product-status">${safe(owned.status === 'active' ? 'Active product' : 'Awaiting admin approval')}</span>` : `<button class="primary-button product-action" data-action="${state.token ? 'product-purchase' : 'auth'}" data-product-id="${safe(product.id)}">${state.token ? `Buy · ${money(product.cost_price)}` : 'Sign in to buy'} ${icon('arrow')}</button>`;
+		return `<article class="product-card page-enter"><div class="product-card-visual" style="--product-image: url('${safe(product.image_path)}')"><img class="product-image" src="${safe(product.image_path)}" alt="${safe(product.name)} mineral product"><span class="product-number">PRODUCT ${String(index + 1).padStart(2, '0')}</span></div><div class="product-card-body"><div class="product-card-heading"><div><p class="eyebrow">Mineral product</p><h2>${safe(product.name)}</h2></div><span class="product-badge">${safe(product.code)}</span></div><p class="product-description">${safe(product.tagline || 'Activation after payment verification.')}</p><div class="product-details"><div><span>Product price</span><strong>${money(product.cost_price)}</strong></div><div><span>Indicative daily</span><strong>${money(product.daily_income)}/day</strong></div><div><span>Duration</span><strong>${product.duration_days ? `${safe(product.duration_days)} days` : 'Open'}</strong></div></div>${action}</div></article>`;
+	}).join('');
+	$('#page-content').innerHTML = `${heading('Products', 'Mineral products', `Prices and daily earnings shown in ${cur}. Pay from your wallet or send the converted amount and submit your transaction ID.`)}<section class="product-grid">${cards || emptyPanel('No products are currently available.')}</section>`;
 	renderIcons(); setNav();
 }
 
@@ -910,7 +888,7 @@ function renderMining(inPlaceOnly = false) {
 	else if (round?.status === 'void') statusBadge = '<span class="tag">Void (Refunded)</span>';
 
 	const arenaEl = $('#mining-arena-section');
-	if (inPlaceOnly && arenaEl && round && state.miningLastStatus === round.status && state.miningLastStake === (myStake ? myStake.status : null) && ['arena', 'rounds'].includes(tab)) {
+	if (inPlaceOnly && arenaEl && round && state.miningLastStatus === round.status && state.miningLastStake === (myStake ? myStake.status : null) && ['arena', 'rounds', 'history'].includes(tab)) {
 		state.miningLastRoundId = round.id;
 		const badge = $('#mining-status-badge');
 		if (badge) badge.innerHTML = statusBadge;
@@ -953,7 +931,8 @@ function renderMining(inPlaceOnly = false) {
 	state.miningLastRoundId = round?.id;
 	state.miningLastStake = myStake ? myStake.status : null;
 	const currentInp = $('#stake-amount-input');
-	if (currentInp && currentInp.value && currentInp.dataset.currency === cur) {
+	const stakeInputWasFocused = document.activeElement === currentInp;
+	if (currentInp && currentInp.dataset.currency === cur) {
 		state.stakeInputAmount = currentInp.value;
 	} else if (state.stakeInputCurrency !== cur) {
 		state.stakeInputAmount = moneyInput(10, cur);
@@ -1001,9 +980,10 @@ function renderMining(inPlaceOnly = false) {
 				<div style="display:flex;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
 					${[5, 10, 25, 50, 100].map(v => { const lv = moneyInput(v, cur); return `<button type="button" class="segment-button" data-action="set-stake-amount" data-val="${safe(lv)}">${money(v)}</button>`; }).join('')}
 				</div>
-				<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-					<button class="primary-button" data-action="stake-enter" data-side="usd" style="background:#557b22;color:#fff;">Mine Now (USD Side)</button>
-					<button class="primary-button" data-action="stake-enter" data-side="ugx" style="background:#2a4d69;color:#fff;">Mine Now (UGX Side)</button>
+				<div id="stake-feedback" class="stake-alert" hidden></div>
+				<div class="stake-side-grid">
+					<button type="button" class="primary-button stake-side-btn is-usd" data-action="stake-enter" data-side="usd">Mine Now (USD Side)</button>
+					<button type="button" class="primary-button stake-side-btn is-ugx" data-action="stake-enter" data-side="ugx">Mine Now (UGX Side)</button>
 				</div>
 			</div>`;
 
@@ -1131,6 +1111,12 @@ function renderMining(inPlaceOnly = false) {
 	`;
 	renderIcons();
 	setNav();
+	if (stakeInputWasFocused) {
+		const nextInp = $('#stake-amount-input');
+		if (nextInp) {
+			nextInp.focus({ preventScroll: true });
+		}
+	}
 	if (tab === 'rounds') drawStakeTrendChart();
 	if (tab === 'history') drawStakeOutcomeChart();
 }
@@ -1654,7 +1640,6 @@ function renderAdmin() {
 	const products = state.admin?.products || [];
 	const prices = state.admin?.prices || [];
 	const purchases = state.admin?.purchases?.data || [];
-	const vipPurchases = state.admin?.vipPurchases?.data || [];
 	const deposits = state.admin?.deposits?.data || [];
 	const withdrawals = state.admin?.withdrawals?.data || [];
 	const adminsList = state.admin?.adminsList || [];
@@ -1839,21 +1824,6 @@ function renderAdmin() {
 			</div>
 		`).join('');
 
-		const vipPurchaseRows = vipPurchases.map((purchase) => `
-			<div class="admin-table-row">
-				<strong>${safe(purchase.vip_level?.name)}</strong>
-				<span>${safe(purchase.user?.email || purchase.user?.phone)}</span>
-				<span>${safe(purchase.transaction_id || '—')}</span>
-				<span>${safe(purchase.status)}</span>
-				<span>
-					${purchase.status === 'pending' && isOpsAdmin ? `
-						<button class="text-button" data-action="activate-vip-purchase" data-purchase-id="${safe(purchase.id)}">Activate</button>
-						<button class="text-button danger-button" data-action="reject-vip-purchase" data-purchase-id="${safe(purchase.id)}">Reject</button>
-					` : isSuperAdmin ? '<span class="tag">Oversight</span>' : '—'}
-				</span>
-			</div>
-		`).join('');
-
 		tabContent = `
 			${superAdminNotice}
 			${statusPills}
@@ -1889,6 +1859,34 @@ function renderAdmin() {
 						<small style="color:#facc15;font-weight:700;">UGX · Ugandan Shilling Rate</small>
 						<div style="font-size:14px;font-weight:700;margin-top:2px;">1 USD = ${amount(state.admin?.currencyRates?.UGX ?? state.currencyRates.UGX, 0)} UGX</div>
 						<div style="font-size:11px;color:var(--muted);">Manual admin UGX conversion</div>
+					</div>
+				</div>
+			</section>
+
+			<section class="admin-section" style="background:#171f24;border:1px solid var(--line);border-radius:10px;padding:16px 20px;margin-bottom:20px;">
+				<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+					<div>
+						<h2 style="font-size:15px;margin:0;display:flex;align-items:center;gap:8px;">💸 Withdrawal Limit &amp; Deduction Fee</h2>
+						<p style="color:var(--muted);font-size:12px;margin:4px 0 0 0;">Minimum amount (USD) and deduction percentage applied when members request a withdrawal.</p>
+					</div>
+					${isOpsAdmin ? `<button class="primary-button" data-action="edit-withdrawal-min" style="padding:6px 14px;font-size:12px;">Edit Settings ⚙️</button>` : ''}
+				</div>
+				<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-top:14px;">
+					<div style="background:#101312;padding:10px 14px;border-radius:6px;border:1px solid var(--line);">
+						<small style="color:var(--lime);font-weight:700;">Minimum (USD)</small>
+						<div style="font-size:15px;font-weight:700;margin-top:2px;">$${amount(state.admin?.withdrawalSettings?.min ?? 5, 2)} USD</div>
+					</div>
+					<div style="background:#101312;padding:10px 14px;border-radius:6px;border:1px solid var(--line);">
+						<small style="color:#8dc5f8;font-weight:700;">Equivalent in EUR</small>
+						<div style="font-size:15px;font-weight:700;margin-top:2px;">${money(state.admin?.withdrawalSettings?.min ?? 5, 'EUR')}</div>
+					</div>
+					<div style="background:#101312;padding:10px 14px;border-radius:6px;border:1px solid var(--line);">
+						<small style="color:#facc15;font-weight:700;">Equivalent in UGX</small>
+						<div style="font-size:15px;font-weight:700;margin-top:2px;">${money(state.admin?.withdrawalSettings?.min ?? 5, 'UGX')}</div>
+					</div>
+					<div style="background:#101312;padding:10px 14px;border-radius:6px;border:1px solid var(--line);">
+						<small style="color:#f87171;font-weight:700;">Deduction Fee (%)</small>
+						<div style="font-size:15px;font-weight:700;margin-top:2px;">${amount(state.admin?.withdrawalSettings?.fee_pct ?? 7, 2)}%</div>
 					</div>
 				</div>
 			</section>
@@ -1945,15 +1943,6 @@ function renderAdmin() {
 					${purchaseRows || emptyPanel('No equipment purchases matching status.')}
 				</div>
 				${renderPagination(state.admin?.purchases, 'admin-purchase-page')}
-			</section>
-
-			<section class="admin-section">
-				<div class="section-heading"><div><h2>VIP Membership Applications</h2><p>Review and activate VIP upgrade applications.</p></div></div>
-				<div class="admin-table">
-					<div class="admin-table-head"><span>VIP Level</span><span>Member</span><span>TXID</span><span>Status</span><span>Action</span></div>
-					${vipPurchaseRows || emptyPanel('No VIP applications matching status.')}
-				</div>
-				${renderPagination(state.admin?.vipPurchases, 'admin-vip-purchase-page')}
 			</section>
 		`;
 	} else if (activeTab === 'catalog') {
@@ -2172,7 +2161,7 @@ function renderAdmin() {
 
 	renderIcons(); setNav();
 }
-function render() { updateIdentity(); if (state.page === 'products' || state.page === 'vip') renderProducts(); else if (state.page === 'mining') renderMining(); else if (state.page === 'chat') renderChat(); else if (state.page === 'team') renderTeam(); else if (state.page === 'me') renderMe(); else if (state.page === 'admin') renderAdmin(); else renderHome(); }
+function render() { updateIdentity(); if (state.page === 'products') renderProducts(); else if (state.page === 'mining') renderMining(); else if (state.page === 'chat') renderChat(); else if (state.page === 'team') renderTeam(); else if (state.page === 'me') renderMe(); else if (state.page === 'admin') renderAdmin(); else renderHome(); }
 
 async function loadPage(page = state.page) {
 	const seq = ++state.navSeq;
@@ -2208,7 +2197,6 @@ async function loadPage(page = state.page) {
 			}).catch((error) => { if (state.token) toast(error.message); })];
 			await Promise.all(requests);
 		} else if (page === 'products') { state.products = await api('products'); state.ownedProducts = state.token ? await api('products/owned') : []; }
-		else if (page === 'vip') state.vip = await api('vip');
 		else if (page === 'chat') {
 			const type = state.chatType || 'group';
 			if (type === 'private' && state.profile?.is_admin && !state.chatTargetUser) {
@@ -2258,13 +2246,13 @@ async function loadPage(page = state.page) {
 				const txStatusQ = txStatus === 'all' ? '' : `status=${txStatus}&`;
 				reqs.push(api('admin/prices').catch(() => ({})));
 				reqs.push(api(`admin/purchases?${txStatusQ}page=${state.adminPurchasePage || 1}`).catch(() => ({ data: [] })));
-				reqs.push(api(`admin/vip-purchases?${txStatusQ}page=1`).catch(() => ({ data: [] })));
 				reqs.push(api(`admin/deposits?${txStatusQ}page=${state.adminDepositPage || 1}`).catch(() => ({ data: [] })));
 				reqs.push(api(`admin/withdrawals?${txStatusQ}page=${state.adminWithdrawalPage || 1}`).catch(() => ({ data: [] })));
 				reqs.push(api('admin/stake/summary').catch(() => ({})));
 				reqs.push(api('admin/stake/rounds?page=1').catch(() => ({ data: [] })));
 				reqs.push(api('admin/payment-methods').catch(() => ({})));
 				reqs.push(api('admin/currency-rates').catch(() => ({})));
+				reqs.push(api('admin/withdrawal-settings').catch(() => ({})));
 			}
 			if (role === 'super_admin') {
 				reqs.push(api('super-admin/admins').catch(() => []));
@@ -2281,14 +2269,14 @@ async function loadPage(page = state.page) {
 			if (role === 'super_admin' || role === 'admin') {
 				state.admin.prices = results[3]?.prices || [];
 				state.admin.purchases = results[4] || { data: [] };
-				state.admin.vipPurchases = results[5] || { data: [] };
-				state.admin.deposits = results[6] || { data: [] };
-				state.admin.withdrawals = results[7] || { data: [] };
-				state.admin.stakeSummary = results[8] || {};
-				state.admin.stakeRounds = results[9] || { data: [] };
-				state.admin.paymentMethods = results[10] || {};
-				state.admin.currencyRates = results[11]?.rates || null;
-				if (results[11]?.rates) syncCurrencyRates(results[11]);
+				state.admin.deposits = results[5] || { data: [] };
+				state.admin.withdrawals = results[6] || { data: [] };
+				state.admin.stakeSummary = results[7] || {};
+				state.admin.stakeRounds = results[8] || { data: [] };
+				state.admin.paymentMethods = results[9] || {};
+				state.admin.currencyRates = results[10]?.rates || null;
+				if (results[10]?.rates) syncCurrencyRates(results[10]);
+				state.admin.withdrawalSettings = results[11] || { min: 5 };
 			}
 			if (role === 'super_admin') {
 				state.admin.adminsList = results[12] || [];
@@ -2671,8 +2659,31 @@ async function startAction(action, options = {}) {
 			}
 			content = parts.join('');
 		} else {
-			const aboutText = typeof result === 'string' ? result : result?.text || result?.description || 'Information is not available yet.';
-			content = `<div class="info-banner"><span>${icon('about')}</span><span>${safe(aboutText)}</span></div>`;
+			const aboutText = typeof result === 'string' ? result : result?.text || result?.description || '';
+			const pdfUrl = result?.download_url || '';
+			const pdfName = result?.pdf_name || 'DigiPowerX-Guide.pdf';
+			const isOpsAdmin = Boolean(state.profile?.is_admin && !state.profile?.is_super_admin);
+			const parts = [];
+			if (aboutText) {
+				parts.push(`<div class="info-banner"><span>${icon('about')}</span><span>${safe(aboutText)}</span></div>`);
+			} else if (!pdfUrl) {
+				parts.push(`<div class="info-banner"><span>${icon('about')}</span><span>Information is not available yet.</span></div>`);
+			}
+			if (pdfUrl) {
+				parts.push(`<div class="faq-item"><strong>System Guide (PDF)</strong><p>${safe(pdfName)}</p><a class="primary-button" href="${safe(pdfUrl)}" download="${safe(pdfName)}" style="margin-top:8px;display:inline-flex;text-decoration:none;">Download PDF</a></div>`);
+				if (!isOpsAdmin) {
+					const link = document.createElement('a');
+					link.href = pdfUrl;
+					link.download = pdfName;
+					document.body.appendChild(link);
+					link.click();
+					link.remove();
+				}
+			}
+			if (isOpsAdmin) {
+				parts.push(`<form class="form-stack" id="about-pdf-form" style="margin-top:10px;padding-top:12px;border-top:1px solid var(--line);"><label class="form-field">Upload System PDF (Admin)<input name="pdf" type="file" accept="application/pdf,.pdf" required></label><label class="form-field">Short description (optional)<textarea name="text" rows="2" placeholder="Optional summary about the system">${safe(aboutText)}</textarea></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">${pdfUrl ? 'Replace About PDF' : 'Upload About PDF'}</button></form>`);
+			}
+			content = parts.join('');
 		}
 		showModal(`<p class="eyebrow">DigiPowerX</p><h2 id="modal-title">${action === 'events' ? 'Events and updates' : action === 'app' ? 'Install DigiPowerX App' : 'About us'}</h2><div class="faq-list">${content || emptyPanel('Nothing is published yet.')}</div>`, action);
 	} else if (action === 'pwa-install') {
@@ -2818,6 +2829,11 @@ document.addEventListener('click', async (event) => {
 			const rates = state.admin?.currencyRates || state.currencyRates;
 			showModal(`<p class="eyebrow">Currency conversion</p><h2 id="modal-title">Set conversion rates</h2><p class="modal-intro">All prices and wallets are stored in USD. Enter how much of each currency equals <strong>1 USD</strong>. Customers who pick EUR or UGX see and pay amounts converted at these rates.</p><form class="form-stack" id="currency-rates-form"><label class="form-field">1 USD = how many EUR?<input name="EUR" type="number" min="0.000001" step="any" value="${safe(rates?.EUR ?? 0.92)}" required></label><label class="form-field">1 USD = how many UGX?<input name="UGX" type="number" min="0.000001" step="any" value="${safe(rates?.UGX ?? 3750)}" required></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Save conversion rates</button></form>`, 'currency-rates');
 		}
+		else if (action === 'edit-withdrawal-min') {
+			const currentMin = state.admin?.withdrawalSettings?.min ?? 5;
+			const currentFee = state.admin?.withdrawalSettings?.fee_pct ?? 7;
+			showModal(`<p class="eyebrow">Withdrawal policy</p><h2 id="modal-title">Withdrawal limit &amp; fee</h2><p class="modal-intro">Set the minimum withdrawal in <strong>USD</strong> (converted automatically for EUR and UGX) and the deduction fee percentage.</p><form class="form-stack" id="withdrawal-min-form"><label class="form-field">Minimum withdrawal (USD)<input name="min" type="number" min="0.01" step="any" value="${safe(currentMin)}" required></label><label class="form-field">Withdrawal deduction (%)<input name="fee_pct" type="number" min="0" max="50" step="0.1" value="${safe(currentFee)}" required></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Save withdrawal settings</button></form>`, 'withdrawal-min');
+		}
 		else if (action === 'auth-switch') authForm($('#auth-form')?.dataset.mode === 'login' ? 'register' : 'login');
 		else if (action === 'close-modal') closeModal();
 		else if (action === 'toggle-balance') { state.hiddenBalance = !state.hiddenBalance; renderHome(); }
@@ -2832,7 +2848,6 @@ document.addEventListener('click', async (event) => {
 			const methodOptions = methods.map((method) => `<option value="${safe(method.key)}" data-number="${safe(method.number)}">${safe(method.name)}</option>`).join('');
 			showModal(`<p class="eyebrow">Product payment · ${money(product?.cost_price)}</p><h2 id="modal-title">Buy ${safe(product?.name || 'product')}</h2><p class="modal-intro">Choose a payment option and send exactly <strong>${money(product?.cost_price)}</strong>, or pay from your wallet. Your product starts earning after an administrator verifies your payment.</p><form class="form-stack" id="product-purchase-form" data-product-id="${safe(button.dataset.productId)}"><label class="form-field">Payment option<select name="payment_source" id="product-payment-source" required><option value="">Choose payment option</option>${methodOptions}<option value="invest">Invest wallet</option><option value="commission">Commission wallet</option></select></label><label class="form-field payment-number-field" id="product-payment-number-field" hidden>Payment number / wallet<input id="product-payment-number" type="text" readonly placeholder="Choose payment option above"></label><label class="form-field" id="product-transaction-field" hidden>Transaction ID<input name="transaction_id" id="product-transaction-id" maxlength="120" autocomplete="off"></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Submit purchase for approval</button></form>`, 'product-purchase');
 		}
-		else if (action === 'vip-purchase') showModal(`<p class="eyebrow">VIP qualification</p><h2 id="modal-title">Apply for ${safe(state.vip?.packages?.find((pkg) => String(pkg.id) === button.dataset.levelId)?.name || 'VIP')}</h2><p class="modal-intro">Your active product and qualified team are checked before payment. Wallet payments activate immediately; manual payments wait for admin review.</p><form class="form-stack" id="vip-purchase-form" data-level-id="${safe(button.dataset.levelId)}"><label class="form-field">Payment source<select name="payment_source"><option value="manual">Manual external payment</option><option value="invest">Invest wallet</option><option value="commission">Commission wallet</option></select></label><label class="form-field">Transaction ID (manual only)<input name="transaction_id" maxlength="120"></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Submit VIP application</button></form>`, 'vip-purchase');
 		else if (action === 'product-cashout') {
 			const options = await api('withdraw/options');
 			const available = Number(button.dataset.available || 0);
@@ -2848,7 +2863,6 @@ document.addEventListener('click', async (event) => {
 				: `At least ${money(minWithdrawal)} in product earnings is required to withdraw.`;
 			showModal(`<p class="eyebrow">Product earnings</p><h2 id="modal-title">Withdraw funds</h2><p class="modal-intro">Enter the amount you want to withdraw; it can be less than your available earnings. The administrator will send approved funds to the Mobile Money number below.</p><p class="form-note">${availabilityMessage}</p><form class="form-stack" id="product-cashout-form" data-purchase-id="${safe(button.dataset.purchaseId)}">${savedDetailsField}<label class="form-field">Amount to withdraw (${safe(activeCurrency())})<input name="amount" type="number" min="${safe(moneyInput(minWithdrawal))}" step="any" placeholder="Enter the amount you want to withdraw" required></label><label class="form-field">Payout provider<select name="payout_method" required><option value="">Choose MTN or Airtel</option><option value="mtn">MTN Mobile Money</option><option value="airtel">Airtel Money</option></select></label><label class="form-field">Mobile Money number where the administrator should send your money<input name="phone" type="tel" autocomplete="tel" placeholder="e.g. 0770000000 or +256..." required></label><label class="form-field">Account holder name on that number<input name="account_name" type="text" autocomplete="name" maxlength="80" placeholder="Enter the name registered to this number" required></label><label class="form-check"><input name="remember_payout_details" type="checkbox"><span>Remember provider, number and name on this device. The amount is never saved.</span></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit" ${canWithdraw ? '' : 'disabled'}>Request withdrawal</button></form>`, 'product-cashout');
 		}
-		else if (action === 'vip') await loadPage('vip');
 		else if (action === 'invite') await loadPage('team');
 		else if (['events', 'about', 'app'].includes(action)) await startAction(action);
 		else if (action === 'share') await shareToSocial(button.dataset.share);
@@ -2894,8 +2908,15 @@ document.addEventListener('click', async (event) => {
 					<label class="form-field">Price (USD)<input name="cost_price" type="number" step="any" min="0.01" placeholder="e.g. 40" required></label>
 					<label class="form-field">Daily Income (USD)<input name="daily_income" type="number" step="any" min="0" placeholder="e.g. 1.2" required></label>
 					<label class="form-field">Duration (Days)<input name="duration_days" type="number" min="1" max="3650" value="30" placeholder="e.g. 30"></label>
-					<label class="form-field">Image URL / Path<input name="image_path" value="/images/products/mining/bronze.webp" placeholder="/images/products/mining/bronze.webp"></label>
-					<label class="form-field">Tagline<input name="tagline" value="Indicative earnings only; all product activation is manually reviewed."></label>
+					<div class="form-field">
+						<span>Product Picture (from your device)</span>
+						<div style="display:flex;align-items:center;gap:12px;margin-top:6px;">
+							<img id="product-image-preview" class="owned-product-thumb" src="/images/products/mining/bronze.webp" alt="Preview">
+							<input id="product-image-file" name="image" type="file" accept="image/*" style="flex:1;">
+						</div>
+						<input type="hidden" name="image_path" value="/images/products/mining/bronze.webp">
+					</div>
+					<label class="form-field">Tagline<input name="tagline" value="Daily mining yield with instant activation after payment verification."></label>
 					<label class="form-field">Sort Order<input name="sort_order" type="number" min="0" value="1"></label>
 					<label class="form-check"><input type="checkbox" name="is_active" checked><span>Active and visible in catalog</span></label>
 					<p class="form-note" data-form-error></p>
@@ -2907,17 +2928,25 @@ document.addEventListener('click', async (event) => {
 			const productId = button.dataset.productId;
 			const product = state.admin.products.find((item) => String(item.id) === productId);
 			if (!product) return;
+			const previewSrc = product.image_path || '/images/products/mining/bronze.webp';
 			showModal(`
 				<p class="eyebrow">Catalog Management</p>
 				<h2 id="modal-title">Edit ${safe(product.name)}</h2>
-				<p class="modal-intro">Modify equipment specifications, price, output, and visibility.</p>
+				<p class="modal-intro">Modify equipment specifications, price, picture, and visibility.</p>
 				<form class="form-stack" id="product-manage-form" data-product-id="${safe(product.id)}">
 					<label class="form-field">Equipment Name<input name="name" value="${safe(product.name)}" required maxlength="120"></label>
 					<label class="form-field">Unique Code<input name="code" value="${safe(product.code)}" required maxlength="50" style="text-transform:uppercase;"></label>
 					<label class="form-field">Price (USD)<input name="cost_price" type="number" step="any" min="0.01" value="${safe(product.cost_price)}" required></label>
 					<label class="form-field">Daily Income (USD)<input name="daily_income" type="number" step="any" min="0" value="${safe(product.daily_income)}" required></label>
 					<label class="form-field">Duration (Days)<input name="duration_days" type="number" min="1" max="3650" value="${safe(product.duration_days || '')}" placeholder="Indefinite if empty"></label>
-					<label class="form-field">Image URL / Path<input name="image_path" value="${safe(product.image_path || '')}"></label>
+					<div class="form-field">
+						<span>Product Picture (choose a new image to replace)</span>
+						<div style="display:flex;align-items:center;gap:12px;margin-top:6px;">
+							<img id="product-image-preview" class="owned-product-thumb" src="${safe(previewSrc)}" alt="${safe(product.name)}">
+							<input id="product-image-file" name="image" type="file" accept="image/*" style="flex:1;">
+						</div>
+						<input type="hidden" name="image_path" value="${safe(product.image_path || '')}">
+					</div>
 					<label class="form-field">Tagline<input name="tagline" value="${safe(product.tagline || '')}"></label>
 					<label class="form-field">Sort Order<input name="sort_order" type="number" min="0" value="${safe(product.sort_order ?? 0)}"></label>
 					<label class="form-check"><input type="checkbox" name="is_active" ${product.is_active ? 'checked' : ''}><span>Active and visible in catalog</span></label>
@@ -3143,8 +3172,6 @@ document.addEventListener('click', async (event) => {
 		}
 		else if (action === 'activate-purchase') { await api(`admin/purchases/${button.dataset.purchaseId}/activate`, { method: 'POST' }); toast('Product purchase activated.'); await loadPage('admin'); }
 		else if (action === 'reject-purchase') { const note = window.prompt('Reason for rejection:'); if (note) { await api(`admin/purchases/${button.dataset.purchaseId}/reject`, { method: 'POST', body: JSON.stringify({ note }) }); toast('Product purchase rejected.'); await loadPage('admin'); } }
-		else if (action === 'activate-vip-purchase') { await api(`admin/vip-purchases/${button.dataset.purchaseId}/activate`, { method: 'POST' }); toast('VIP application activated.'); await loadPage('admin'); }
-		else if (action === 'reject-vip-purchase') { const note = window.prompt('Reason for rejection:'); if (note) { await api(`admin/vip-purchases/${button.dataset.purchaseId}/reject`, { method: 'POST', body: JSON.stringify({ note }) }); toast('VIP application rejected.'); await loadPage('admin'); } }
 		else if (action === 'refresh') { state.home = null; await loadPage(state.page); }
 		else if (action === 'copy-invite') { await copyToClipboard(getShareInviteUrl()); toast('Invite link copied.'); }
 		else if (action === 'logout') { if (state.token) await api('auth/logout', { method: 'POST' }); clearSession(); state.team = null; state.vip = null; state.mining = null; closeModal(); await loadPage('home'); toast('Signed out.'); }
@@ -3160,9 +3187,43 @@ document.addEventListener('click', async (event) => {
 			const inp = $('#stake-amount-input');
 			const amountVal = inp?.value || moneyInput(10);
 			const side = button.dataset.side;
-			await api('mining/enter', { method: 'POST', body: JSON.stringify({ side, currency: activeCurrency(), amount: amountVal }) });
-			toast(`Stake placed: ${amountVal} ${activeCurrency()} on ${side.toUpperCase()}`);
-			await loadPage('mining');
+			const feedback = $('#stake-feedback');
+			const sideButtons = $$('[data-action="stake-enter"]');
+			if (feedback) {
+				feedback.hidden = true;
+				feedback.className = 'stake-alert';
+				feedback.textContent = '';
+			}
+			sideButtons.forEach((btn) => {
+				btn.disabled = true;
+				if (btn === button) {
+					btn.classList.add('is-pending');
+					btn.textContent = `Staking on ${side.toUpperCase()}...`;
+				} else {
+					btn.classList.add('is-dimmed');
+				}
+			});
+			try {
+				await api('mining/enter', { method: 'POST', body: JSON.stringify({ side, currency: activeCurrency(), amount: amountVal }) });
+				toast(`Stake placed: ${amountVal} ${activeCurrency()} on ${side.toUpperCase()}`);
+				const [miningData, meData] = await Promise.all([api('mining/current'), api('me').catch(() => state.profile)]);
+				state.mining = miningData;
+				if (meData) state.profile = meData;
+				renderMining();
+			} catch (error) {
+				if (feedback) {
+					feedback.textContent = error.message;
+					feedback.className = 'stake-alert is-error';
+					feedback.hidden = false;
+					feedback.scrollIntoView({ behavior: 'smooth', block: 'center' });
+				}
+				toast(error.message);
+				sideButtons.forEach((btn) => {
+					btn.disabled = false;
+					btn.classList.remove('is-pending', 'is-dimmed');
+					btn.textContent = `Mine Now (${btn.dataset.side.toUpperCase()} Side)`;
+				});
+			}
 		}
 		else if (action === 'stake-cashout') {
 			await api('mining/cashout', { method: 'POST' });
@@ -3170,7 +3231,18 @@ document.addEventListener('click', async (event) => {
 			await loadPage('mining');
 		}
 		else if (action === 'stake-confirm-adult-modal') {
-			showModal(`<p class="eyebrow">Age verification</p><h2 id="modal-title">Confirm 18+ to Play</h2><p class="modal-intro">Stake Rounds is a game of chance. You must be at least 18 years old to take part.</p><form class="form-stack" id="stake-confirm-adult-form"><label class="form-field">Date of Birth<input type="date" name="date_of_birth" required></label><label class="form-check"><input type="checkbox" name="accept" required><span>I confirm I am 18+ and accept the rules and risks.</span></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Confirm 18+</button></form>`, 'adult-confirm');
+			const nowYear = new Date().getFullYear();
+			const dayOpts = Array.from({ length: 31 }, (_, i) => {
+				const d = String(i + 1).padStart(2, '0');
+				return `<option value="${d}">${i + 1}</option>`;
+			}).join('');
+			const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+			const monthOpts = monthNames.map((m, i) => `<option value="${String(i + 1).padStart(2, '0')}">${m}</option>`).join('');
+			const yearOpts = Array.from({ length: nowYear - 1929 }, (_, i) => {
+				const y = nowYear - i;
+				return `<option value="${y}">${y}</option>`;
+			}).join('');
+			showModal(`<p class="eyebrow">Age verification</p><h2 id="modal-title">Confirm 18+ to Play</h2><p class="modal-intro">Stake Rounds is a game of chance. You must be at least 18 years old to take part.</p><form class="form-stack" id="stake-confirm-adult-form"><div class="form-field"><span>Date of Birth</span><div style="display:grid;grid-template-columns:1fr 1.25fr 1.25fr;gap:8px;"><select name="dob_day" aria-label="Day" required><option value="">Day</option>${dayOpts}</select><select name="dob_month" aria-label="Month" required><option value="">Month</option>${monthOpts}</select><select name="dob_year" aria-label="Year" required><option value="">Year</option>${yearOpts}</select></div></div><label class="form-check"><input type="checkbox" name="accept" required><span>I confirm I am 18+ and accept the rules and risks.</span></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Confirm 18+</button></form>`, 'adult-confirm');
 		}
 		else if (action === 'stake-limit-modal') {
 			showModal(`<p class="eyebrow">Responsible gaming</p><h2 id="modal-title">Set Daily Stake Limit</h2><p class="modal-intro">Lowering limits applies immediately; raising limits applies after a 24-hour cooling-off period.</p><form class="form-stack" id="stake-limit-form"><label class="form-field">Daily limit (${safe(activeCurrency())})<input type="number" min="0.01" step="any" name="daily_limit" value="${safe(moneyInput(state.mining?.limits?.daily_limit || 100))}" required></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Save Limit</button></form>`, 'stake-limit');
@@ -3342,24 +3414,26 @@ document.addEventListener('submit', async (event) => {
 		const errorElement = $('[data-form-error]', form);
 		if (button) button.disabled = true;
 		const productId = form.dataset.productId;
-		const formData = new FormData(form);
-		const payload = {
-			name: formData.get('name'),
-			code: formData.get('code')?.trim().toUpperCase(),
-			cost_price: formData.get('cost_price'),
-			daily_income: formData.get('daily_income'),
-			duration_days: formData.get('duration_days') || null,
-			image_path: formData.get('image_path') || '/images/products/mining/bronze.webp',
-			tagline: formData.get('tagline') || null,
-			sort_order: Number(formData.get('sort_order') || 0),
-			is_active: form.elements.is_active?.checked ? true : false,
-		};
+		const raw = new FormData(form);
+		const fd = new FormData();
+		fd.append('name', raw.get('name') || '');
+		fd.append('code', String(raw.get('code') || '').trim().toUpperCase());
+		fd.append('cost_price', raw.get('cost_price') || '');
+		fd.append('daily_income', raw.get('daily_income') || '');
+		if (raw.get('duration_days')) fd.append('duration_days', raw.get('duration_days'));
+		if (raw.get('image_path')) fd.append('image_path', raw.get('image_path'));
+		const fileInput = $('#product-image-file', form);
+		if (fileInput?.files?.[0]) fd.append('image', fileInput.files[0]);
+		if (raw.get('tagline')) fd.append('tagline', raw.get('tagline'));
+		fd.append('sort_order', String(Number(raw.get('sort_order') || 0)));
+		fd.append('is_active', form.elements.is_active?.checked ? '1' : '0');
 		try {
 			if (productId) {
-				await api(`admin/products/${productId}`, { method: 'PUT', body: JSON.stringify(payload) });
+				fd.append('_method', 'PUT');
+				await api(`admin/products/${productId}`, { method: 'POST', body: fd });
 				toast('Equipment updated successfully.');
 			} else {
-				await api('admin/products', { method: 'POST', body: JSON.stringify(payload) });
+				await api('admin/products', { method: 'POST', body: fd });
 				toast('New equipment added successfully.');
 			}
 			closeModal();
@@ -3427,8 +3501,18 @@ document.addEventListener('submit', async (event) => {
 		}
 	}
 	else if (form.id === 'stake-confirm-adult-form') {
-		event.preventDefault(); const button = $('button[type="submit"]', form); const errorElement = $('[data-form-error]', form); button.disabled = true;
-		try { const data = Object.fromEntries(new FormData(form).entries()); await api('mining/profile/confirm-adult', { method: 'POST', body: JSON.stringify({ date_of_birth: data.date_of_birth, accept: data.accept === 'on' ? 1 : 0 }) }); closeModal(); toast('Age confirmed.'); await loadPage('mining'); }
+		event.preventDefault(); const button = $('button[type="submit"]', form); const errorElement = $('[data-form-error]', form); button.disabled = true; errorElement.textContent = '';
+		try {
+			const data = Object.fromEntries(new FormData(form).entries());
+			const y = Number(data.dob_year); const m = Number(data.dob_month); const d = Number(data.dob_day);
+			const check = new Date(y, m - 1, d);
+			if (!y || !m || !d || check.getFullYear() !== y || check.getMonth() !== m - 1 || check.getDate() !== d) {
+				throw new Error('Please choose a valid date of birth.');
+			}
+			const dob = `${data.dob_year}-${data.dob_month}-${data.dob_day}`;
+			await api('mining/profile/confirm-adult', { method: 'POST', body: JSON.stringify({ date_of_birth: dob, accept: data.accept === 'on' ? 1 : 0 }) });
+			closeModal(); toast('Age confirmed.'); await loadPage('mining');
+		}
 		catch (error) { errorElement.textContent = error.message; }
 		finally { button.disabled = false; }
 	}
@@ -3456,16 +3540,6 @@ document.addEventListener('submit', async (event) => {
 			if (!state.token) authForm();
 			else errorElement.textContent = error.message;
 		} finally { button.disabled = false; }
-	}
-	else if (form.id === 'vip-purchase-form') {
-		event.preventDefault();
-		const button = $('button[type="submit"]', form);
-		const errorElement = $('[data-form-error]', form);
-		button.disabled = true;
-		try {
-			await api(`vip/${form.dataset.levelId}/purchases`, { method: 'POST', body: JSON.stringify({ payment_source: form.elements.payment_source.value, transaction_id: form.elements.transaction_id.value || null }) });
-			closeModal(); toast('VIP application submitted.'); await loadPage('vip');
-		} catch (error) { errorElement.textContent = error.message; } finally { button.disabled = false; }
 	}
 	else if (form.id === 'product-cashout-form') {
 		event.preventDefault();
@@ -3536,6 +3610,42 @@ document.addEventListener('submit', async (event) => {
 			button.disabled = false;
 		}
 	}
+	else if (form.id === 'about-pdf-form') {
+		event.preventDefault();
+		const button = $('button[type="submit"]', form);
+		const errorElement = $('[data-form-error]', form);
+		button.disabled = true;
+		errorElement.textContent = '';
+		try {
+			const fd = new FormData(form);
+			await api('admin/about/pdf', { method: 'POST', body: fd });
+			toast('About PDF uploaded.');
+			await startAction('about');
+		} catch (error) {
+			errorElement.textContent = error.message;
+		} finally {
+			button.disabled = false;
+		}
+	}
+	else if (form.id === 'withdrawal-min-form') {
+		event.preventDefault();
+		const button = $('button[type="submit"]', form);
+		const errorElement = $('[data-form-error]', form);
+		button.disabled = true;
+		errorElement.textContent = '';
+		try {
+			const payload = Object.fromEntries(new FormData(form).entries());
+			const res = await api('admin/withdrawal-settings', { method: 'PUT', body: JSON.stringify(payload) });
+			if (state.admin) state.admin.withdrawalSettings = { ...(state.admin.withdrawalSettings || {}), min: res.min, fee_pct: res.fee_pct };
+			closeModal();
+			toast('Withdrawal settings updated.');
+			await loadPage('admin');
+		} catch (error) {
+			errorElement.textContent = error.message;
+		} finally {
+			button.disabled = false;
+		}
+	}
 	else if (form.id === 'payment-methods-form') {
 		event.preventDefault();
 		const button = $('button[type="submit"]', form);
@@ -3562,6 +3672,13 @@ document.addEventListener('submit', async (event) => {
 });
 
 document.addEventListener('change', (event) => {
+	if (event.target.id === 'product-image-file') {
+		const file = event.target.files?.[0];
+		const preview = $('#product-image-preview');
+		if (file && preview) {
+			preview.src = URL.createObjectURL(file);
+		}
+	}
 	if (event.target.id === 'product-payment-source') {
 		const option = event.target.selectedOptions?.[0];
 		const transactionId = $('#product-transaction-id');
@@ -3650,6 +3767,8 @@ document.addEventListener('keydown', (event) => {
 document.addEventListener('input', (event) => {
 	if (event.target.id === 'stake-amount-input') {
 		state.stakeInputAmount = event.target.value;
+		const feedback = $('#stake-feedback');
+		if (feedback) feedback.hidden = true;
 	}
 	if (event.target.id === 'forex-amount-input') {
 		updateForexPreview();

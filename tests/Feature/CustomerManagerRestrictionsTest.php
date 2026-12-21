@@ -73,7 +73,6 @@ class CustomerManagerRestrictionsTest extends TestCase
         $this->getJson('/api/admin/deposits')->assertForbidden();
         $this->getJson('/api/admin/withdrawals')->assertForbidden();
         $this->getJson('/api/admin/purchases')->assertForbidden();
-        $this->getJson('/api/admin/vip-purchases')->assertForbidden();
     }
 
     public function test_customer_manager_cannot_see_active_value_or_client_financial_balances(): void

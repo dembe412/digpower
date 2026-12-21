@@ -324,4 +324,35 @@ class StakeRoundsLifecycleTest extends TestCase
         $remainingExpected = bcsub($expectedTotalCommission, $withdrawAmount, 6);
         $this->assertSame(0, bccomp(app(WalletService::class)->totalCommission($member->fresh()), $remainingExpected, 4));
     }
+
+    public function test_staking_uses_invest_first_then_commission_or_commission_only(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-21 12:00:00'));
+
+        // 1. User with partial Invest ($4) + Commission ($20) stakes $10 -> takes $4 Invest + $6 Commission
+        $splitUser = $this->createStaker('4.000000');
+        $splitUser->forceFill(['commission_balance' => '20.000000'])->save();
+
+        // 2. User with $0 Invest + $15 Commission stakes $10 -> takes $10 Commission
+        $commOnlyUser = $this->createStaker('0.000000');
+        $commOnlyUser->forceFill(['commission_balance' => '15.000000'])->save();
+
+        // 3. User with $2 Invest + $3 Commission cannot stake $10
+        $brokeUser = $this->createStaker('2.000000');
+        $brokeUser->forceFill(['commission_balance' => '3.000000'])->save();
+
+        Sanctum::actingAs($splitUser);
+        $this->getJson('/api/mining/current')->assertOk();
+        $this->postJson('/api/mining/enter', ['side' => 'usd', 'amount' => 10])->assertCreated();
+        $this->assertSame(0, bccomp((string) $splitUser->fresh()->invest_balance, '0.000000', 6));
+        $this->assertSame(0, bccomp((string) $splitUser->fresh()->commission_balance, '14.000000', 6));
+
+        Sanctum::actingAs($commOnlyUser);
+        $this->postJson('/api/mining/enter', ['side' => 'ugx', 'amount' => 10])->assertCreated();
+        $this->assertSame(0, bccomp((string) $commOnlyUser->fresh()->invest_balance, '0.000000', 6));
+        $this->assertSame(0, bccomp((string) $commOnlyUser->fresh()->commission_balance, '5.000000', 6));
+
+        Sanctum::actingAs($brokeUser);
+        $this->postJson('/api/mining/enter', ['side' => 'usd', 'amount' => 10])->assertUnprocessable();
+    }
 }

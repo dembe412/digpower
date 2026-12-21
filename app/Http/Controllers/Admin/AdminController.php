@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\WithdrawController;
 use App\Models\Announcement;
 use App\Models\AuditLog;
 use App\Models\Deposit;
@@ -26,6 +27,7 @@ use App\Services\YieldService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use RuntimeException;
@@ -517,13 +519,24 @@ class AdminController extends Controller
             'daily_income' => 'required|numeric|min:0',
             'duration_days' => 'nullable|integer|min:1|max:3650',
             'image_path' => 'nullable|string|max:255',
+            'image' => 'nullable|image|mimes:jpeg,png,jpg,webp,gif|max:5120',
             'tagline' => 'nullable|string|max:500',
             'sort_order' => 'nullable|integer|min:0|max:65535',
             'is_active' => 'boolean',
         ]);
+        unset($d['image']);
 
-        if (empty($d['image_path'])) {
-            $d['image_path'] = '/images/products/mining/bronze.webp';
+        if ($r->hasFile('image')) {
+            if ($product && $product->image_path && str_contains($product->image_path, '/storage/products/')) {
+                $oldPath = ltrim(str_replace('/storage/', '', parse_url($product->image_path, PHP_URL_PATH) ?? ''), '/');
+                if ($oldPath && Storage::disk('public')->exists($oldPath)) {
+                    Storage::disk('public')->delete($oldPath);
+                }
+            }
+            $storedPath = $r->file('image')->store('products', 'public');
+            $d['image_path'] = Storage::disk('public')->url($storedPath);
+        } elseif (empty($d['image_path'])) {
+            $d['image_path'] = $product?->image_path ?: '/images/products/mining/bronze.webp';
         }
 
         $saved = $product ? tap($product)->update($d) : Product::create($d);
@@ -737,6 +750,77 @@ class AdminController extends Controller
             'message' => 'Currency conversion rates updated successfully.',
             'base' => CurrencyService::BASE,
             'rates' => $rates,
+        ]);
+    }
+
+    public function uploadAboutPdf(Request $r)
+    {
+        abort_if($r->user()->isSuperAdmin(), 403, 'Super administrators have overarching oversight and cannot edit content.');
+        abort_unless($r->user()->isOperationsAdmin(), 403, 'Only operational administrators can upload the About PDF.');
+
+        $r->validate([
+            'pdf' => ['required', 'file', 'mimes:pdf', 'max:20480'],
+            'text' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $previous = Setting::get('about_pdf');
+        if (is_array($previous) && ! empty($previous['path']) && Storage::disk('public')->exists($previous['path'])) {
+            Storage::disk('public')->delete($previous['path']);
+        }
+
+        $file = $r->file('pdf');
+        $path = $file->store('about', 'public');
+        $name = $file->getClientOriginalName() ?: 'DigiPowerX-Guide.pdf';
+
+        Setting::put('about_pdf', ['path' => $path, 'name' => $name]);
+        if ($r->filled('text')) {
+            Setting::put('about', trim((string) $r->input('text')));
+        }
+        AuditLog::record($r->user()->id, 'about.pdf_uploaded', null, ['name' => $name]);
+
+        return response()->json([
+            'message' => 'About PDF uploaded successfully.',
+            'pdf_name' => $name,
+            'download_url' => '/api/about/pdf',
+        ]);
+    }
+
+    public function withdrawalSettings(Request $r)
+    {
+        abort_unless($r->user()->canAccessTransactions(), 403, 'Customer managers do not have access to withdrawal settings.');
+
+        return response()->json([
+            'min' => (float) WithdrawController::minWithdrawalUsd(),
+            'fee_pct' => (float) WithdrawController::withdrawalFeePct(),
+        ]);
+    }
+
+    public function saveWithdrawalSettings(Request $r)
+    {
+        abort_if($r->user()->isSuperAdmin(), 403, 'Super administrators have overarching oversight and cannot edit withdrawal settings.');
+        abort_unless($r->user()->isOperationsAdmin(), 403, 'Only operational administrators can edit withdrawal settings.');
+
+        $d = $r->validate([
+            'min' => ['required', 'numeric', 'gt:0', 'max:1000000'],
+            'fee_pct' => ['sometimes', 'required', 'numeric', 'min:0', 'max:50'],
+        ]);
+
+        $minUsd = bcadd('0', (string) $d['min'], 6);
+        Setting::put('withdrawal_min', ['min' => $minUsd]);
+
+        $feePct = array_key_exists('fee_pct', $d)
+            ? bcadd('0', (string) $d['fee_pct'], 2)
+            : WithdrawController::withdrawalFeePct();
+        if (array_key_exists('fee_pct', $d)) {
+            Setting::put('withdrawal_fee_pct', ['fee_pct' => $feePct]);
+        }
+
+        AuditLog::record($r->user()->id, 'withdrawal_min.updated', null, ['min' => $minUsd, 'fee_pct' => $feePct]);
+
+        return response()->json([
+            'message' => 'Withdrawal settings updated successfully.',
+            'min' => (float) $minUsd,
+            'fee_pct' => (float) $feePct,
         ]);
     }
 

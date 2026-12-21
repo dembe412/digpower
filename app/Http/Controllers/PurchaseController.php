@@ -74,7 +74,7 @@ class PurchaseController extends Controller
             'currency' => ['nullable', 'string', 'in:USD,EUR,UGX,usd,eur,ugx'],
         ]);
         $inputCurrency = $currency->normalize($request->input('currency', CurrencyService::BASE));
-        $minUsd = (string) config('platform.withdrawal.min', 5);
+        $minUsd = WithdrawController::minWithdrawalUsd();
         $minInInput = $currency->fromUsd($minUsd, $inputCurrency);
 
         $data = $request->validate([
@@ -107,7 +107,7 @@ class PurchaseController extends Controller
                 throw ValidationException::withMessages(['amount' => ['The amount exceeds your available product earnings.']]);
             }
 
-            $fee = bcdiv(bcmul($amount, (string) config('platform.withdrawal.fee_pct'), 8), '100', 6);
+            $fee = bcdiv(bcmul($amount, WithdrawController::withdrawalFeePct(), 8), '100', 6);
             $net = bcsub($amount, $fee, 6);
             $payoutAmount = $currency->fromUsd($net, $inputCurrency);
             $withdrawal = $request->user()->withdrawals()->create([

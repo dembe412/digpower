@@ -9,7 +9,6 @@ use App\Models\Purchase;
 use App\Models\Setting;
 use App\Models\User;
 use App\Models\VipLevel;
-use App\Models\VipPurchase;
 use App\Models\Withdrawal;
 use App\Models\YieldBatch;
 use App\Modules\StakeRounds\Models\Stake;
@@ -201,25 +200,16 @@ class PlatformLifecycleSimulationTest extends TestCase
             $this->assertSame('distributed', $batch->fresh()->status);
         }
 
-        // 7. VIP Membership Lifecycle
-        // Let user 0 qualify for VIP
+        // 7. VIP endpoints are removed
         $topLeader = $users[0];
         $targetVip = $vipLevels->first();
         if ($targetVip) {
             Sanctum::actingAs($topLeader);
-            $vipPurchaseRes = $this->postJson("/api/vip/{$targetVip->id}/purchases", [
+            $this->getJson('/api/vip')->assertNotFound();
+            $this->postJson("/api/vip/{$targetVip->id}/purchases", [
                 'payment_source' => 'manual',
                 'transaction_id' => 'VIP-TX-LEADER',
-            ])->assertCreated()->json();
-
-            $vipPurchase = VipPurchase::findOrFail($vipPurchaseRes['id']);
-            $this->assertSame('pending', $vipPurchase->status);
-
-            Sanctum::actingAs($opsAdmin);
-            $this->postJson("/api/admin/vip-purchases/{$vipPurchase->id}/activate")
-                ->assertOk();
-
-            $this->assertSame('active', $vipPurchase->fresh()->status);
+            ])->assertNotFound();
         }
 
         // 8. Stake Rounds Lifecycle (Gaming engine)

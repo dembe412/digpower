@@ -5,7 +5,9 @@ namespace Tests\Feature;
 use App\Models\User;
 use App\Models\Withdrawal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -189,5 +191,75 @@ class WithdrawalFlowTest extends TestCase
             'user_id' => $member->id,
             'title' => 'Withdrawal rejected',
         ]);
+    }
+
+    public function test_operations_admin_can_update_minimum_withdrawal_limit(): void
+    {
+        $opsAdmin = User::factory()->create([
+            'is_admin' => true,
+            'admin_role' => 'admin',
+            'is_active' => true,
+        ]);
+        $member = User::factory()->create([
+            'is_active' => true,
+            'commission_balance' => 100,
+            'pin_hash' => Hash::make('123456'),
+        ]);
+
+        Sanctum::actingAs($opsAdmin);
+        $this->putJson('/api/admin/withdrawal-settings', ['min' => 25, 'fee_pct' => 5])
+            ->assertOk()
+            ->assertJsonPath('min', 25)
+            ->assertJsonPath('fee_pct', 5);
+
+        Sanctum::actingAs($member);
+        $this->getJson('/api/withdraw/options')
+            ->assertOk()
+            ->assertJsonPath('min', 25)
+            ->assertJsonPath('fee_pct', 5);
+
+        $this->postJson('/api/withdrawals', [
+            'wallet' => 'commission',
+            'network' => 'TRC20',
+            'address' => 'T'.str_repeat('B', 33),
+            'amount' => 20,
+            'pin' => '123456',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['amount']);
+
+        $this->postJson('/api/withdrawals', [
+            'wallet' => 'commission',
+            'network' => 'TRC20',
+            'address' => 'T'.str_repeat('B', 33),
+            'amount' => 25,
+            'pin' => '123456',
+        ])->assertCreated()
+            ->assertJsonPath('fee', '1.250000')
+            ->assertJsonPath('net_amount', '23.750000');
+    }
+
+    public function test_operations_admin_can_upload_product_image_directly(): void
+    {
+        Storage::fake('public');
+        $opsAdmin = User::factory()->create([
+            'is_admin' => true,
+            'admin_role' => 'admin',
+            'is_active' => true,
+        ]);
+
+        Sanctum::actingAs($opsAdmin);
+        $res = $this->post('/api/admin/products', [
+            'name' => 'Custom Miner',
+            'code' => 'CUSTOM1',
+            'cost_price' => 45,
+            'daily_income' => 2.5,
+            'duration_days' => 30,
+            'sort_order' => 1,
+            'is_active' => 1,
+            'image' => UploadedFile::fake()->image('miner.png'),
+        ], ['Accept' => 'application/json']);
+
+        $res->assertCreated();
+        $imagePath = $res->json('image_path');
+        $this->assertStringContainsString('/storage/products/', $imagePath);
     }
 }

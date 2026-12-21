@@ -216,7 +216,6 @@ class AdminRolesThreeTierTest extends TestCase
         $this->getJson('/api/admin/withdrawals')->assertForbidden();
         $this->getJson('/api/admin/yield-batches')->assertForbidden();
         $this->getJson('/api/admin/purchases')->assertForbidden();
-        $this->getJson('/api/admin/vip-purchases')->assertForbidden();
     }
 
     public function test_customer_manager_can_see_clients_filtered_with_and_without_products(): void

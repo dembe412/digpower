@@ -14,7 +14,6 @@ use App\Http\Controllers\PurchaseController;
 use App\Http\Controllers\StatementController;
 use App\Http\Controllers\TeamController;
 use App\Http\Controllers\TransferController;
-use App\Http\Controllers\VipController;
 use App\Http\Controllers\WithdrawController;
 use Illuminate\Support\Facades\Route;
 
@@ -27,9 +26,9 @@ Route::post('webhooks/deposit', [DepositController::class, 'webhook']);
 
 Route::get('faqs', [ContentController::class, 'faqs']);
 Route::get('about', [ContentController::class, 'about']);
+Route::get('about/pdf', [ContentController::class, 'aboutPdf']);
 Route::get('app', [ContentController::class, 'app']);
 Route::get('support/contact', [ContentController::class, 'supportContact']);
-Route::get('vip', [VipController::class, 'index']);
 Route::get('products', [ProductController::class, 'index']);
 Route::get('home-public', [HomeController::class, 'index']);
 Route::get('prices', [HomeController::class, 'prices'])->middleware('throttle:60,1');
@@ -68,10 +67,6 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('products/owned', [ProductController::class, 'owned']);
     Route::post('products/{product}/purchases', [PurchaseController::class, 'store']);
     Route::post('purchases/{purchase}/cash-out', [PurchaseController::class, 'cashOut']);
-    Route::get('vip/owned', [VipController::class, 'owned']);
-    Route::get('vip/{level}/qualification', [VipController::class, 'qualification']);
-    Route::post('vip/{level}/purchases', [VipController::class, 'store']);
-    Route::post('vip/purchases/{vipPurchase}/salary', [VipController::class, 'claimSalary']);
 
     Route::get('team', [TeamController::class, 'show']);
     Route::get('team/commissions', [TeamController::class, 'commissions']);
@@ -118,10 +113,6 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'admin'])->group(f
     Route::post('users/{user}/toggle', [AdminController::class, 'toggleUser']);
     Route::delete('users/{user}', [AdminController::class, 'archiveUser']);
     Route::post('users/{user}/assign-product', [AdminController::class, 'assignProduct']);
-    Route::get('vip-levels', [AdminController::class, 'vipLevels']);
-    Route::get('vip-purchases', [AdminController::class, 'vipPurchases']);
-    Route::post('vip-purchases/{vipPurchase}/activate', [AdminController::class, 'activateVipPurchase']);
-    Route::post('vip-purchases/{vipPurchase}/reject', [AdminController::class, 'rejectVipPurchase']);
     Route::get('products', [AdminController::class, 'products']);
     Route::post('products', [AdminController::class, 'saveProduct']);
     Route::put('products/{product}', [AdminController::class, 'saveProduct']);
@@ -131,6 +122,7 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'admin'])->group(f
     Route::post('purchases/{purchase}/reject', [AdminController::class, 'rejectPurchase']);
 
     Route::post('announcements', [AdminController::class, 'saveAnnouncement']);
+    Route::post('about/pdf', [AdminController::class, 'uploadAboutPdf']);
     Route::put('announcements/{announcement}', [AdminController::class, 'saveAnnouncement']);
     Route::delete('announcements/{announcement}', [AdminController::class, 'deleteAnnouncement']);
     Route::post('faqs', [AdminController::class, 'saveFaq']);
@@ -140,8 +132,9 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'admin'])->group(f
     Route::put('payment-methods', [AdminController::class, 'savePaymentMethods']);
     Route::get('currency-rates', [AdminController::class, 'currencyRates']);
     Route::put('currency-rates', [AdminController::class, 'saveCurrencyRates']);
+    Route::get('withdrawal-settings', [AdminController::class, 'withdrawalSettings']);
+    Route::put('withdrawal-settings', [AdminController::class, 'saveWithdrawalSettings']);
     Route::put('settings', [AdminController::class, 'saveSettings']);
-    Route::put('vip-levels/{level}', [AdminController::class, 'saveVipLevel']);
 
     Route::get('tickets', [AdminController::class, 'tickets']);
     Route::post('tickets/{ticket}/reply', [AdminController::class, 'replyTicket']);

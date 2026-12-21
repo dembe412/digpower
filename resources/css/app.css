@@ -733,3 +733,57 @@ img.withdraw-avatar {
 	border-top: 1px solid var(--line);
 	background: #101512;
 }
+
+/* Stake side buttons & centered alert feedback */
+.stake-side-grid {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 10px;
+}
+.stake-side-btn {
+	min-height: 46px;
+	font-size: 14px;
+	font-weight: 700;
+	color: #ffffff;
+	border: 2px solid transparent;
+	transition: transform 0.12s ease, background-color 0.2s ease, border-color 0.2s ease, opacity 0.2s ease;
+}
+.stake-side-btn.is-usd {
+	background: #16a34a;
+}
+.stake-side-btn.is-usd:hover:not(:disabled) {
+	background: #15803d;
+}
+.stake-side-btn.is-ugx {
+	background: #2563eb;
+}
+.stake-side-btn.is-ugx:hover:not(:disabled) {
+	background: #1d4ed8;
+}
+.stake-side-btn.is-pending {
+	background: #d3ef75 !important;
+	color: #101312 !important;
+	border-color: #ffffff;
+	transform: scale(0.99);
+}
+.stake-side-btn.is-dimmed {
+	opacity: 0.45;
+}
+.stake-alert {
+	padding: 12px 16px;
+	border-radius: 8px;
+	text-align: center;
+	font-size: 13px;
+	font-weight: 700;
+	line-height: 1.4;
+}
+.stake-alert.is-error {
+	background: rgba(185, 28, 28, 0.22);
+	border: 1px solid #f87171;
+	color: #fecaca;
+}
+.stake-alert.is-success {
+	background: rgba(21, 128, 61, 0.22);
+	border: 1px solid #4ade80;
+	color: #bbf7d0;
+}
