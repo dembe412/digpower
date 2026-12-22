@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Deposit;
+use App\Models\Setting;
 use App\Models\User;
 use App\Models\VipLevel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -19,8 +20,17 @@ class DepositFlowTest extends TestCase
         VipLevel::firstOrCreate(['level' => 0], ['name' => 'LV0', 'min_deposit' => 0]);
     }
 
-    public function test_options_returns_supported_mobile_money_and_crypto_methods(): void
+    public function test_options_returns_supported_mobile_money_and_binance_methods(): void
     {
+        $methods = config('payments.methods');
+        $methods['trc20']['name'] = 'USDT (TRC20)';
+        $methods['trc20']['number'] = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
+        $methods['trc20']['account_name'] = 'DigiPowerX USDT TRC20 Wallet';
+        Setting::put('payment_methods', $methods);
+        config([
+            'payments.methods.trc20.number' => 'binance-id-123',
+            'payments.methods.trc20.account_name' => 'DigiPowerX Binance',
+        ]);
         $member = User::factory()->create(['is_active' => true]);
         Sanctum::actingAs($member);
 
@@ -29,7 +39,13 @@ class DepositFlowTest extends TestCase
         $response->assertOk()
             ->assertJsonStructure(['methods', 'networks', 'min', 'currency'])
             ->assertJsonFragment(['key' => 'mtn'])
-            ->assertJsonFragment(['key' => 'airtel']);
+            ->assertJsonFragment(['key' => 'airtel'])
+            ->assertJsonFragment([
+                'key' => 'trc20',
+                'name' => 'Binance',
+                'number' => 'binance-id-123',
+                'account_name' => 'DigiPowerX Binance',
+            ]);
     }
 
     public function test_member_can_submit_tls_style_deposit_with_transaction_id(): void
@@ -119,6 +135,25 @@ class DepositFlowTest extends TestCase
             ->assertJsonPath('txid', 'TX-ON-CHAIN-12345678');
     }
 
+    public function test_binance_deposit_is_unavailable_until_receiving_id_is_configured(): void
+    {
+        $methods = config('payments.methods');
+        $methods['trc20']['number'] = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
+        $methods['trc20']['account_name'] = 'DigiPowerX USDT TRC20 Wallet';
+        Setting::put('payment_methods', $methods);
+        config(['payments.methods.trc20.number' => '']);
+        $member = User::factory()->create(['is_active' => true]);
+        Sanctum::actingAs($member);
+
+        $this->postJson('/api/deposits', [
+            'payment_method' => 'trc20',
+            'amount' => 10,
+            'transaction_id' => 'BINANCE-UNCONFIGURED',
+        ])->assertServiceUnavailable();
+
+        $this->assertDatabaseCount('deposits', 0);
+    }
+
     public function test_member_can_submit_high_tier_ugx_deposit_above_one_million(): void
     {
         $member = User::factory()->create(['is_active' => true]);
@@ -138,6 +173,7 @@ class DepositFlowTest extends TestCase
 
     public function test_operations_admin_can_update_minimum_deposit_limit(): void
     {
+        config(['payments.methods.trc20.number' => 'binance-id-123']);
         $opsAdmin = User::factory()->create([
             'is_admin' => true,
             'admin_role' => 'admin',

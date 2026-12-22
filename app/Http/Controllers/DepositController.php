@@ -23,7 +23,7 @@ class DepositController extends Controller
 
     public function options(CurrencyService $currency)
     {
-        $methods = Setting::get('payment_methods') ?: config('payments.methods', []);
+        $methods = $this->paymentMethods();
         $nets = collect(config('platform.deposit.networks'))->filter()->keys()->values();
 
         return response()->json([
@@ -43,7 +43,7 @@ class DepositController extends Controller
     /** Declare intent / submit deposit payment proof (TLS flow supported). */
     public function store(Request $r, CurrencyService $currency)
     {
-        $methods = Setting::get('payment_methods') ?: config('payments.methods', []);
+        $methods = $this->paymentMethods();
         $allowedMethods = array_keys($methods);
         $allowedNets = array_keys(config('platform.deposit.networks', []));
         $allKeys = array_unique(array_merge($allowedMethods, $allowedNets));
@@ -71,7 +71,10 @@ class DepositController extends Controller
         $methodConfig = $methods[$selectedKey] ?? config("payments.methods.{$selectedKey}");
         $cryptoAddr = config("platform.deposit.networks.{$selectedKey}");
 
-        $addr = $methodConfig['number'] ?? $cryptoAddr ?? ($methods['trc20']['number'] ?? 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t');
+        $addr = $methodConfig['number'] ?? $cryptoAddr ?? ($methods['trc20']['number'] ?? '');
+        if ($selectedKey === 'trc20') {
+            abort_unless(is_string($addr) && trim($addr) !== '', 503, 'Binance receiving ID is not configured.');
+        }
 
         $txid = $d['transaction_id'] ?? $d['txid'] ?? null;
         $payerName = $d['payer_name'] ?? $r->user()->name ?? $r->user()->phone ?? 'Member';
@@ -96,6 +99,29 @@ class DepositController extends Controller
         ]);
 
         return response()->json($dep, 201);
+    }
+
+    /**
+     * Normalize saved legacy TRC20 details so a chain address is never presented as a Binance ID.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private function paymentMethods(): array
+    {
+        $methods = Setting::get('payment_methods') ?: config('payments.methods', []);
+        if (isset($methods['trc20']) && is_array($methods['trc20'])) {
+            $methods['trc20']['name'] = 'Binance';
+
+            $number = $methods['trc20']['number'] ?? null;
+            if (is_string($number) && preg_match('/^T[1-9A-HJ-NP-Za-km-z]{33}$/D', $number) === 1) {
+                $methods['trc20']['number'] = config('payments.methods.trc20.number', '');
+                if (($methods['trc20']['account_name'] ?? null) === 'DigiPowerX USDT TRC20 Wallet') {
+                    $methods['trc20']['account_name'] = config('payments.methods.trc20.account_name', 'DigiPowerX');
+                }
+            }
+        }
+
+        return $methods;
     }
 
     /** Step 2: user submits the transaction id for review if not provided at creation. */

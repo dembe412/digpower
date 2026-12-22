@@ -20,11 +20,11 @@ return [
         ],
         'trc20' => [
             'key' => 'trc20',
-            'name' => 'USDT (TRC20)',
-            'number' => env('DEPOSIT_ADDR_TRC20', 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t'),
-            'account_name' => 'DigiPowerX USDT TRC20 Wallet',
+            'name' => 'Binance',
+            'number' => env('PAYMENT_BINANCE_ID', ''),
+            'account_name' => env('PAYMENT_BINANCE_NAME', 'DigiPowerX'),
             'currency' => 'USDT',
-            'instructions' => 'Send exact USDT on the Tron (TRC20) network, then paste your transaction hash (TXID).',
+            'instructions' => 'Send the exact amount to the Binance ID, then enter your Binance transaction reference.',
         ],
     ],
 ];

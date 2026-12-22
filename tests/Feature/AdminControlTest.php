@@ -43,6 +43,30 @@ class AdminControlTest extends TestCase
             ->assertJsonPath('0.exchanges.binance.source', 'admin');
     }
 
+    public function test_operations_admin_can_update_binance_receiving_id_and_account_name(): void
+    {
+        $admin = User::factory()->create([
+            'is_admin' => true,
+            'admin_role' => 'admin',
+            'is_active' => true,
+        ]);
+        Sanctum::actingAs($admin);
+
+        $this->putJson('/api/admin/payment-methods', [
+            'mtn_number' => '0770000000',
+            'mtn_name' => 'DigiPowerX',
+            'airtel_number' => '0750000000',
+            'airtel_name' => 'DigiPowerX',
+            'binance_id' => 'binance-receiving-id',
+            'binance_name' => 'DigiPowerX Account',
+        ])->assertOk()
+            ->assertJsonPath('methods.trc20.number', 'binance-receiving-id')
+            ->assertJsonPath('methods.trc20.account_name', 'DigiPowerX Account');
+
+        $this->assertSame('binance-receiving-id', Setting::get('payment_methods')['trc20']['number']);
+        $this->assertSame('DigiPowerX Account', Setting::get('payment_methods')['trc20']['account_name']);
+    }
+
     public function test_non_admin_cannot_access_admin_controls(): void
     {
         $member = User::factory()->create();

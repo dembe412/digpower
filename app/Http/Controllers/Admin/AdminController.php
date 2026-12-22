@@ -748,16 +748,18 @@ class AdminController extends Controller
             'mtn_name' => ['required', 'string', 'max:100'],
             'airtel_number' => ['required', 'string', 'max:50'],
             'airtel_name' => ['required', 'string', 'max:100'],
-            'trc20_address' => ['nullable', 'string', 'max:100'],
+            'binance_id' => ['nullable', 'string', 'max:100'],
+            'binance_name' => ['required', 'string', 'max:100'],
         ]);
 
         $current['mtn']['number'] = $d['mtn_number'];
         $current['mtn']['account_name'] = $d['mtn_name'];
         $current['airtel']['number'] = $d['airtel_number'];
         $current['airtel']['account_name'] = $d['airtel_name'];
-        if (! empty($d['trc20_address'])) {
-            $current['trc20']['number'] = $d['trc20_address'];
+        if (! empty($d['binance_id'])) {
+            $current['trc20']['number'] = $d['binance_id'];
         }
+        $current['trc20']['account_name'] = $d['binance_name'];
 
         Setting::put('payment_methods', $current);
         AuditLog::record($r->user()->id, 'payment_methods.updated', null, $d);

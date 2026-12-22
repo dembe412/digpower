@@ -1896,8 +1896,8 @@ function renderAdmin() {
 			<section class="admin-section" style="background:#17221a;border:1px solid #25D36640;border-radius:10px;padding:16px 20px;margin-bottom:20px;">
 				<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
 					<div>
-						<h2 style="font-size:15px;margin:0;display:flex;align-items:center;gap:8px;">📱 Receiving Deposit Numbers (MTN, Airtel, TRC20)</h2>
-						<p style="color:var(--muted);font-size:12px;margin:4px 0 0 0;">Official mobile money numbers and wallet addresses displayed to users for deposit payments.</p>
+						<h2 style="font-size:15px;margin:0;display:flex;align-items:center;gap:8px;">📱 Receiving Deposit Details (MTN, Airtel, Binance)</h2>
+						<p style="color:var(--muted);font-size:12px;margin:4px 0 0 0;">Official mobile money numbers and Binance ID displayed to users for deposit payments.</p>
 					</div>
 					${isOpsAdmin ? `<button class="primary-button" data-action="edit-payment-methods" style="padding:6px 14px;font-size:12px;">Edit Numbers ⚙️</button>` : ''}
 				</div>
@@ -1913,9 +1913,9 @@ function renderAdmin() {
 						<div style="font-size:11px;color:var(--muted);">${safe(state.admin?.paymentMethods?.airtel?.account_name || 'DigiPowerX')}</div>
 					</div>
 					<div style="background:#101312;padding:10px 14px;border-radius:6px;border:1px solid var(--line);">
-						<small style="color:var(--teal);font-weight:700;">USDT (TRC20)</small>
-						<div style="font-size:12px;font-weight:600;margin-top:2px;overflow:hidden;text-overflow:ellipsis;">${safe(state.admin?.paymentMethods?.trc20?.number || 'TR7NHqje...')}</div>
-						<div style="font-size:11px;color:var(--muted);">${safe(state.admin?.paymentMethods?.trc20?.account_name || 'DigiPowerX USDT')}</div>
+						<small style="color:var(--teal);font-weight:700;">Binance</small>
+						<div style="font-size:12px;font-weight:600;margin-top:2px;overflow:hidden;text-overflow:ellipsis;">${safe(state.admin?.paymentMethods?.trc20?.number || 'Not configured')}</div>
+						<div style="font-size:11px;color:var(--muted);">${safe(state.admin?.paymentMethods?.trc20?.account_name || 'DigiPowerX')}</div>
 					</div>
 				</div>
 			</section>
@@ -2480,12 +2480,12 @@ function actionForm(action, options = {}) {
 	const forms = {
 		deposit: {
 			title: options.productName ? `Pay for ${safe(options.productName)}` : 'Deposit funds',
-			intro: 'Send the exact amount to the provider number or wallet below, then enter your transaction ID. Your account is credited once matched.',
+			intro: 'Send the exact amount to the provider number or Binance ID below, then enter your transaction ID. Your account is credited once matched.',
 			fields: (() => {
 				const allMethods = (options.methods && options.methods.length) ? options.methods : [
 					{ key: 'mtn', name: 'MTN Mobile Money', number: '0770000000', account_name: 'DigiPowerX', currency: 'UGX' },
 					{ key: 'airtel', name: 'Airtel Money', number: '0750000000', account_name: 'DigiPowerX', currency: 'UGX' },
-					{ key: 'trc20', name: 'USDT (TRC20)', number: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', account_name: 'DigiPowerX USDT Wallet', currency: 'USDT' },
+					{ key: 'trc20', name: 'Binance', number: '', account_name: 'DigiPowerX', currency: 'USDT' },
 				];
 				const cur = activeCurrency();
 				const filtered = allMethods.filter((m) => (cur === 'UGX' ? ['mtn', 'airtel'].includes(m.key) : m.key === 'trc20'));
@@ -2496,7 +2496,7 @@ function actionForm(action, options = {}) {
 				return `<div class="form-field" id="deposit-payment-methods"><span>1. Payment method</span><div class="payment-method-options" role="group" aria-label="Payment method">${methods.map((m) => `<button type="button" class="payment-method-option${m.key === selectedMethod.key ? ' is-selected' : ''}" data-deposit-method="${safe(m.key)}" data-number="${safe(m.number)}" data-name="${safe(m.name)}" data-account="${safe(m.account_name || 'DigiPowerX')}" aria-pressed="${m.key === selectedMethod.key}">${safe(m.name)}</button>`).join('')}</div><input type="hidden" name="payment_method" id="deposit-payment-method" value="${safe(selectedMethod.key)}"></div>` +
 					`<div class="result-box" style="margin-top:2px; display:grid; gap:6px;">` +
 					`<div style="display:flex; justify-content:space-between; align-items:center;"><span style="color:var(--muted); font-size:10px;">Provider:</span><strong id="deposit-provider-label" style="color:var(--ink); font-size:11px;">${safe(selectedMethod.name)}</strong></div>` +
-					`<div style="display:flex; justify-content:space-between; align-items:center;"><span style="color:var(--muted); font-size:10px;">Number / Wallet:</span><div style="display:flex; align-items:center; gap:6px;"><code id="deposit-number-label" style="color:var(--lime); font-size:10px; word-break:break-all;">${safe(selectedMethod.number)}</code><button type="button" class="form-switch" style="padding:0; text-decoration:underline; cursor:pointer;" id="deposit-copy-number">Copy</button></div></div>` +
+					`<div style="display:flex; justify-content:space-between; align-items:center;"><span style="color:var(--muted); font-size:10px;">${selectedMethod.key === 'trc20' || selectedMethod.key === 'binance' || selectedMethod.name === 'Binance' ? 'Binance ID:' : 'Receiving number:'}</span><div style="display:flex; align-items:center; gap:6px;"><code id="deposit-number-label" style="color:var(--lime); font-size:10px; word-break:break-all;">${safe(selectedMethod.number)}</code><button type="button" class="form-switch" style="padding:0; text-decoration:underline; cursor:pointer;" id="deposit-copy-number">Copy</button></div></div>` +
 					`<div style="display:flex; justify-content:space-between; align-items:center;"><span style="color:var(--muted); font-size:10px;">Account name:</span><strong id="deposit-account-label" style="color:var(--ink); font-size:11px;">${safe(selectedMethod.account_name || 'DigiPowerX')}</strong></div>` +
 					`</div>` +
 					`<label class="form-field">2. Amount (${safe(activeCurrency())})<input name="amount" type="number" id="deposit-amount" min="${safe(moneyInput(options.min || 5))}" value="${safe(options.amount || '')}" step="any" placeholder="Minimum ${safe(money(options.min || 5))}" autocomplete="off" required></label>` +
@@ -2510,11 +2510,11 @@ function actionForm(action, options = {}) {
 			const isUgx = cur === 'UGX';
 			const providerOptions = isUgx
 				? '<option value="mtn">MTN Mobile Money</option><option value="airtel">Airtel Money</option>'
-				: '<option value="trc20">USDT (TRC20)</option>';
+				: '<option value="trc20">Binance</option>';
 			const destinationField = isUgx
 				? `<label class="form-field">Mobile Money phone number<input id="withdraw-phone" name="phone" type="tel" value="${safe(options.phone || state.profile?.phone || '')}" placeholder="e.g. 0770000000" autocomplete="off" required></label>`
-				: `<label class="form-field">USDT (TRC20) Wallet Address<input id="withdraw-address" name="address" type="text" placeholder="Enter your TRC20 wallet address" autocomplete="off" required></label>`;
-			const payoutDesc = isUgx ? 'Mobile Money account' : 'USDT (TRC20) wallet';
+				: `<label class="form-field">Binance ID<input id="withdraw-address" name="address" type="text" placeholder="Enter your Binance ID" autocomplete="off" required></label><label class="form-field">Name on Binance<input id="withdraw-account-name" name="account_name" type="text" placeholder="Enter the name registered to this Binance ID" autocomplete="name" maxlength="80" required></label>`;
+			const payoutDesc = isUgx ? 'Mobile Money account' : 'Binance account';
 			return {
 				title: 'Request withdrawal',
 				intro: `Minimum ${money(options.min || 5)} · ${safe(options.fee_pct || '0')}% fee. Amounts are in ${safe(cur)}. Payout is processed manually to your ${payoutDesc}.`,
@@ -2861,10 +2861,14 @@ document.addEventListener('click', async (event) => {
 			const product = state.products.find((item) => String(item.id) === button.dataset.productId);
 			const options = await api('deposit/options');
 			const cur = activeCurrency();
-			const methods = (options.methods || []).filter((method) => (cur === 'UGX' ? ['mtn', 'airtel'].includes(method.key) : method.key === 'trc20'));
+			const methods = (options.methods || []).filter((method) => (cur === 'UGX' ? ['mtn', 'airtel'].includes(method.key) : ['trc20', 'binance'].includes(method.key)));
 			if (!methods.length) throw new Error(`No ${cur} payment options are configured. Please contact support.`);
-			const methodOptions = methods.map((method) => `<option value="${safe(method.key)}" data-number="${safe(method.number)}" data-account="${safe(method.account_name || 'DigiPowerX')}">${safe(method.name)}</option>`).join('');
-			showModal(`<p class="eyebrow">Product payment · ${money(product?.cost_price)}</p><h2 id="modal-title">Buy ${safe(product?.name || 'product')}</h2><p class="modal-intro">Choose a payment option and send exactly <strong>${money(product?.cost_price)}</strong>, or pay from your wallet. Your product starts earning after an administrator verifies your payment.</p><form class="form-stack" id="product-purchase-form" data-product-id="${safe(button.dataset.productId)}"><label class="form-field">Payment option<select name="payment_source" id="product-payment-source" required><option value="">Choose payment option</option>${methodOptions}<option value="invest">Invest wallet</option><option value="commission">Commission wallet</option></select></label><label class="form-field payment-number-field" id="product-payment-number-field" hidden>Payment number / wallet<input id="product-payment-number" type="text" readonly placeholder="Choose payment option above"></label><label class="form-field" id="product-payment-account-field" hidden>Registered name on line<input id="product-payment-account" type="text" readonly placeholder="Registered account name"></label><label class="form-field" id="product-transaction-field" hidden>Transaction ID<input name="transaction_id" id="product-transaction-id" maxlength="120" autocomplete="off"></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Submit purchase for approval</button></form>`, 'product-purchase');
+			const methodOptions = methods.map((method) => {
+				const isBinance = ['trc20', 'binance'].includes(method.key);
+				const name = isBinance ? 'Binance' : method.name;
+				return `<option value="${safe(method.key)}" data-number="${safe(method.number)}" data-account="${safe(method.account_name || 'DigiPowerX')}">${safe(name)}</option>`;
+			}).join('');
+			showModal(`<p class="eyebrow">Product payment · ${money(product?.cost_price)}</p><h2 id="modal-title">Buy ${safe(product?.name || 'product')}</h2><p class="modal-intro">Choose a payment option and send exactly <strong>${money(product?.cost_price)}</strong>, or pay from your wallet. Your product starts earning after an administrator verifies your payment.</p><form class="form-stack" id="product-purchase-form" data-product-id="${safe(button.dataset.productId)}"><label class="form-field">Payment option<select name="payment_source" id="product-payment-source" required><option value="">Choose payment option</option>${methodOptions}<option value="invest">Invest wallet</option><option value="commission">Commission wallet</option></select></label><label class="form-field payment-number-field" id="product-payment-number-field" hidden><span id="product-payment-number-label">Payment number</span><input id="product-payment-number" type="text" readonly placeholder="Choose payment option above"></label><label class="form-field" id="product-payment-account-field" hidden><span id="product-payment-account-label">Registered name on line</span><input id="product-payment-account" type="text" readonly placeholder="Registered account name"></label><label class="form-field" id="product-transaction-field" hidden>Transaction ID<input name="transaction_id" id="product-transaction-id" maxlength="120" autocomplete="off"></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Submit purchase for approval</button></form>`, 'product-purchase');
 		}
 		else if (action === 'product-cashout') {
 			const options = await api('withdraw/options');
@@ -3151,17 +3155,18 @@ document.addEventListener('click', async (event) => {
 		else if (action === 'edit-payment-methods') {
 			const mtn = state.admin?.paymentMethods?.mtn || {};
 			const airtel = state.admin?.paymentMethods?.airtel || {};
-			const trc20 = state.admin?.paymentMethods?.trc20 || {};
+			const binance = state.admin?.paymentMethods?.trc20 || {};
 			showModal(`
 				<p class="eyebrow">Payment Receiving Configuration</p>
-				<h2 id="modal-title">Edit Deposit Payment Numbers</h2>
-				<p class="modal-intro">Update the official Mobile Money numbers and USDT wallet where customers send funds.</p>
+				<h2 id="modal-title">Edit Deposit Payment Details</h2>
+				<p class="modal-intro">Update the official Mobile Money numbers and Binance ID where customers send funds.</p>
 				<form class="form-stack" id="payment-methods-form">
 					<label class="form-field">MTN Mobile Money Number<input type="text" name="mtn_number" value="${safe(mtn.number || '')}" required placeholder="e.g. 0770000000"></label>
 					<label class="form-field">MTN Account Name<input type="text" name="mtn_name" value="${safe(mtn.account_name || '')}" required placeholder="e.g. DigiPowerX"></label>
 					<label class="form-field">Airtel Money Number<input type="text" name="airtel_number" value="${safe(airtel.number || '')}" required placeholder="e.g. 0750000000"></label>
 					<label class="form-field">Airtel Account Name<input type="text" name="airtel_name" value="${safe(airtel.account_name || '')}" required placeholder="e.g. DigiPowerX"></label>
-					<label class="form-field">USDT (TRC20) Wallet Address<input type="text" name="trc20_address" value="${safe(trc20.number || '')}" placeholder="e.g. TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"></label>
+					<label class="form-field">Binance ID<input type="text" name="binance_id" value="${safe(binance.number || '')}" placeholder="Enter the receiving Binance ID"></label>
+					<label class="form-field">Name on Binance account<input type="text" name="binance_name" value="${safe(binance.account_name || 'DigiPowerX')}" required placeholder="Enter the name registered to this Binance ID"></label>
 					<p class="form-note" data-form-error></p>
 					<button class="primary-button" type="submit">Save Receiving Numbers</button>
 				</form>
@@ -3725,13 +3730,18 @@ document.addEventListener('change', (event) => {
 		const paymentNumberField = $('#product-payment-number-field');
 		const paymentAccount = $('#product-payment-account');
 		const paymentAccountField = $('#product-payment-account-field');
-		const isMobileMoney = ['mtn', 'airtel', 'trc20'].includes(event.target.value);
-		if (transactionId) transactionId.required = isMobileMoney;
-		if (transactionField) transactionField.hidden = !isMobileMoney;
-		if (paymentNumberField) paymentNumberField.hidden = !isMobileMoney;
-		if (paymentNumber) paymentNumber.value = isMobileMoney ? option.dataset.number : '';
-		if (paymentAccountField) paymentAccountField.hidden = !isMobileMoney;
-		if (paymentAccount) paymentAccount.value = isMobileMoney ? (option.dataset.account || 'DigiPowerX') : '';
+		const isBinance = ['trc20', 'binance'].includes(event.target.value);
+		const requiresManualPayment = ['mtn', 'airtel', 'trc20', 'binance'].includes(event.target.value);
+		const paymentNumberLabel = $('#product-payment-number-label');
+		const paymentAccountLabel = $('#product-payment-account-label');
+		if (transactionId) transactionId.required = requiresManualPayment;
+		if (transactionField) transactionField.hidden = !requiresManualPayment;
+		if (paymentNumberField) paymentNumberField.hidden = !requiresManualPayment;
+		if (paymentNumber) paymentNumber.value = requiresManualPayment ? option.dataset.number : '';
+		if (paymentAccountField) paymentAccountField.hidden = !requiresManualPayment;
+		if (paymentAccount) paymentAccount.value = requiresManualPayment ? (option.dataset.account || 'DigiPowerX') : '';
+		if (paymentNumberLabel) paymentNumberLabel.textContent = isBinance ? 'Binance ID' : 'Payment number';
+		if (paymentAccountLabel) paymentAccountLabel.textContent = isBinance ? 'Name on Binance account' : 'Registered name on line';
 	}
 	if (event.target.id === 'product-saved-payout-details' && event.target.value === 'saved') {
 		const savedPayoutDetails = readProductPayoutDetails();

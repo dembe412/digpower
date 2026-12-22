@@ -50,7 +50,7 @@ class WithdrawController extends Controller
             'providers' => [
                 ['key' => 'mtn', 'name' => 'MTN Mobile Money'],
                 ['key' => 'airtel', 'name' => 'Airtel Money'],
-                ['key' => 'trc20', 'name' => 'USDT (TRC20)'],
+                ['key' => 'trc20', 'name' => 'Binance'],
             ],
             'phone' => $u->phone,
             'networks' => config('platform.withdrawal.networks'),
@@ -79,9 +79,9 @@ class WithdrawController extends Controller
             'amount' => ['required', 'numeric', 'min:'.(float) $minInInput],
             'payout_method' => ['nullable', 'string', 'max:32'],
             'phone' => ['nullable', 'string', 'max:30'],
-            'account_name' => ['nullable', 'string', 'max:80'],
+            'account_name' => ['required_if:payout_method,trc20', 'nullable', 'string', 'max:80'],
             'network' => ['nullable', 'string', 'max:32'],
-            'address' => ['nullable', 'string', 'max:120'],
+            'address' => ['required_if:payout_method,trc20', 'nullable', 'string', 'max:120'],
         ], [
             'amount.min' => 'The minimum withdrawal amount is '.$currency->format($minInInput, $inputCurrency).'.',
         ]);
@@ -90,7 +90,7 @@ class WithdrawController extends Controller
 
         $phone = $d['phone'] ?? $u->phone;
         if (! $phone && empty($d['address'])) {
-            throw ValidationException::withMessages(['phone' => ['Please enter a Mobile Money phone number or wallet address for payout.']]);
+            throw ValidationException::withMessages(['phone' => ['Please enter a Mobile Money phone number or Binance ID for payout.']]);
         }
 
         $payoutMethod = $d['payout_method'] ?? 'mobile_money';

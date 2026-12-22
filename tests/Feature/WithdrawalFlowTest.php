@@ -79,6 +79,62 @@ class WithdrawalFlowTest extends TestCase
         ]);
     }
 
+    public function test_member_can_request_withdrawal_to_binance_with_account_name(): void
+    {
+        $member = User::factory()->create([
+            'is_active' => true,
+            'invest_balance' => 100000,
+            'pin_hash' => Hash::make('123456'),
+        ]);
+        Sanctum::actingAs($member);
+
+        $this->getJson('/api/withdraw/options')
+            ->assertOk()
+            ->assertJsonPath('providers.2.name', 'Binance');
+
+        $response = $this->postJson('/api/withdrawals', [
+            'wallet' => 'invest',
+            'payout_method' => 'trc20',
+            'address' => 'binance-id-12345',
+            'account_name' => 'Jane Doe',
+            'amount' => 50000,
+            'pin' => '123456',
+        ]);
+
+        $response->assertCreated()
+            ->assertJsonPath('payout_method', 'trc20')
+            ->assertJsonPath('address', 'binance-id-12345')
+            ->assertJsonPath('account_name', 'Jane Doe');
+        $this->assertDatabaseHas('withdrawals', [
+            'user_id' => $member->id,
+            'payout_method' => 'trc20',
+            'address' => 'binance-id-12345',
+            'account_name' => 'Jane Doe',
+            'status' => 'pending',
+        ]);
+    }
+
+    public function test_binance_withdrawal_requires_a_binance_id_and_account_name(): void
+    {
+        $member = User::factory()->create([
+            'is_active' => true,
+            'invest_balance' => 100000,
+            'phone' => '0770000000',
+            'pin_hash' => Hash::make('123456'),
+        ]);
+        Sanctum::actingAs($member);
+
+        $this->postJson('/api/withdrawals', [
+            'wallet' => 'invest',
+            'payout_method' => 'trc20',
+            'amount' => 50000,
+            'pin' => '123456',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['address', 'account_name']);
+
+        $this->assertDatabaseCount('withdrawals', 0);
+    }
+
     public function test_withdrawal_rejects_amount_below_minimum_five_usd(): void
     {
         $member = User::factory()->create([
