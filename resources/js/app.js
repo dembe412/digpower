@@ -584,7 +584,6 @@ function renderHome() {
 				</div>
 				<button class="primary-button" data-page="chat" style="padding:7px 16px;font-size:12px;background:#25D366;color:#101312;font-weight:700;">Join Chat 💬</button>
 			</div>
-			${((home?.whatsapp_numbers && home.whatsapp_numbers.length) || (state.profile?.is_admin && !state.profile?.is_super_admin)) ? `
 			<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding-top:12px;border-top:1px solid #25D36626;">
 				<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
 					<div style="width:38px;height:38px;border-radius:8px;background:#25D366;color:#ffffff;display:flex;align-items:center;justify-content:center;flex:0 0 38px;padding:7px;">${icon('whatsapp')}</div>
@@ -602,7 +601,7 @@ function renderHome() {
 					</div>
 				</div>
 				${(state.profile?.is_admin && !state.profile?.is_super_admin) ? `<button type="button" class="text-button" data-action="edit-whatsapp" style="border:1px solid var(--line);padding:6px 12px;border-radius:6px;">Edit WhatsApp</button>` : ''}
-			</div>` : ''}
+			</div>
 		</section>
 		<section class="home-grid page-enter" aria-label="Account overview"><article class="panel wallet-panel"><div class="wallet-top"><span class="label">Total assets (${safe(cur)})</span><button class="icon-button" data-action="toggle-balance" aria-label="Toggle balance visibility">${icon('eye')}</button></div><div class="wallet-total">${balance(wallet?.total_assets)}</div><div class="wallet-breakdown"><div><strong>${balance(wallet?.invest)}</strong><span>Invest wallet</span></div><div><strong>${balance(wallet?.commission)}</strong><span>Commission wallet</span></div></div>${sessionPrompt()}</article>
 			<article class="panel vip-panel"><div><div class="vip-panel-top"><span class="label">${activeEquipment ? 'Active Equipment' : 'Product'}</span><span class="vip-symbol">${icon('vip')}</span></div><div class="vip-tier">${safe(activeEquipment?.product_name || vip?.name || 'Choose a product')}</div><div class="vip-meta">${activeEquipment ? `Indicative: ${money(activeEquipment.daily_income)}/day · Active` : vip ? `Level ${safe(vip.level)} · ${money(vip.deposit_amount)} active` : 'Explore products and choose a plan that fits you.'}</div></div><button class="panel-link" data-page="products"><span>Explore products</span>${icon('arrow')}</button></article></section>
