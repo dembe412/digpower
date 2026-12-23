@@ -29,6 +29,7 @@ const icons = {
 	trash: '<svg viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
 	at: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></svg>',
 	camera: '<svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>',
+	whatsapp: '<svg viewBox="0 0 24 24" style="fill:currentColor;stroke:none;"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2zm5.77 14.07c-.24.68-1.41 1.3-1.95 1.38-.5.07-1.14.1-1.84-.12-.43-.14-.98-.32-1.69-.63-2.97-1.28-4.91-4.27-5.06-4.47-.15-.2-1.21-1.61-1.21-3.07 0-1.46.77-2.18 1.04-2.48.27-.3.59-.38.79-.38.2 0 .4 0 .57.01.18.01.43-.07.67.51.24.59.83 2.04.9 2.19.07.15.12.33.02.53-.1.2-.15.33-.3.5-.15.18-.31.4-.45.54-.15.15-.3.31-.13.61.18.3.78 1.29 1.67 2.08 1.15 1.03 2.12 1.35 2.42 1.5.3.15.47.13.65-.08.18-.2.75-.87.95-1.17.2-.3.4-.25.67-.15.27.1 1.74.82 2.04.97.3.15.5.22.57.35.08.13.08.74-.16 1.42z"/></svg>',
 };
 
 let savedTheme = localStorage.getItem('dpx-theme');
@@ -572,15 +573,36 @@ function renderHome() {
 		: `<button class="hero-button hero-button-primary" data-action="auth">Join DigiPowerX ${icon('arrow')}</button><button class="hero-button hero-button-secondary" data-page="products">Explore products ${icon('arrow')}</button>`;
 	$('#page-content').innerHTML = `<section class="welcome-hero has-video page-enter"><video class="hero-video" src="/videos/mining-bg.mp4" autoplay muted loop playsinline preload="auto" aria-hidden="true"></video><div class="hero-video-shade"></div><div class="hero-glow"></div><div class="hero-copy"><span class="hero-kicker"><i></i> Digital growth, made clearer</span><h1>${greeting}</h1><p>Discover mineral products, transparent manual administration and a growing digital ecosystem built to help you move with confidence.</p><div class="hero-actions">${heroActions}</div><div class="hero-trust"><span>${icon('shield')} Manual review</span><span>${icon('eye')} Clear balances</span><span>${icon('team')} Community rewards</span></div></div><div class="hero-orbit"><div class="orbit-ring orbit-ring-one"></div><div class="orbit-ring orbit-ring-two"></div><div class="orbit-core"><span>DPX</span><small>POWER</small></div><span class="orbit-tag orbit-tag-one">PRODUCTS</span><span class="orbit-tag orbit-tag-two">MINING</span><span class="orbit-tag orbit-tag-three">TEAM</span></div></section>
 		<section class="welcome-strip page-enter"><div><span class="eyebrow">Start here</span><h2>One platform. More ways to grow.</h2><p>Choose a mineral product, track your activity, and build your network at your own pace.</p></div><div class="welcome-strip-links"><button data-page="products"><span class="welcome-link-icon">${icon('vip')}</span><span><strong>Mineral products</strong><small>Own your next opportunity</small></span>${icon('arrow')}</button><button data-page="team"><span class="welcome-link-icon">${icon('invite')}</span><span><strong>Invite &amp; earn</strong><small>Grow with your community</small></span>${icon('arrow')}</button></div></section>
-		<section class="page-enter" style="margin-bottom:14px;background:linear-gradient(135deg,#18251e,#131e17);border:1px solid #25D36633;border-radius:10px;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-			<div style="display:flex;align-items:center;gap:12px;">
-				<div style="width:38px;height:38px;border-radius:50%;background:#25D366;color:#101312;display:flex;align-items:center;justify-content:center;font-size:18px;">💬</div>
-				<div>
-					<strong style="color:var(--ink);font-size:13px;display:flex;align-items:center;gap:6px;">Community &amp; Member Group Chat</strong>
-					<p style="color:var(--muted);font-size:11px;margin:2px 0 0 0;">Live community group chat for everyone. Share screenshots, tag members, and ask questions.</p>
+		<section class="page-enter" style="margin-bottom:14px;background:linear-gradient(135deg,#18251e,#131e17);border:1px solid #25D36633;border-radius:10px;padding:14px 18px;display:grid;gap:12px;">
+			<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+				<div style="display:flex;align-items:center;gap:12px;">
+					<div style="width:38px;height:38px;border-radius:50%;background:#25D366;color:#101312;display:flex;align-items:center;justify-content:center;font-size:18px;">💬</div>
+					<div>
+						<strong style="color:var(--ink);font-size:13px;display:flex;align-items:center;gap:6px;">Community &amp; Member Group Chat</strong>
+						<p style="color:var(--muted);font-size:11px;margin:2px 0 0 0;">Live community group chat for everyone. Share screenshots, tag members, and ask questions.</p>
+					</div>
 				</div>
+				<button class="primary-button" data-page="chat" style="padding:7px 16px;font-size:12px;background:#25D366;color:#101312;font-weight:700;">Join Chat 💬</button>
 			</div>
-			<button class="primary-button" data-page="chat" style="padding:7px 16px;font-size:12px;background:#25D366;color:#101312;font-weight:700;">Join Chat 💬</button>
+			${((home?.whatsapp_numbers && home.whatsapp_numbers.length) || (state.profile?.is_admin && !state.profile?.is_super_admin)) ? `
+			<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding-top:12px;border-top:1px solid #25D36626;">
+				<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+					<div style="width:38px;height:38px;border-radius:8px;background:#25D366;color:#ffffff;display:flex;align-items:center;justify-content:center;flex:0 0 38px;padding:7px;">${icon('whatsapp')}</div>
+					<div>
+						<div style="font-size:11px;color:#86efac;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;">Official WhatsApp Support</div>
+						<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px;">
+							${(home?.whatsapp_numbers || []).length
+								? (home.whatsapp_numbers || []).map((num) => {
+									const digits = String(num).replace(/[^\d]/g, '');
+									return `<a href="https://wa.me/${safe(digits)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:6px;background:#25D3661f;border:1px solid #25D36666;color:#ffffff;font-size:14px;font-weight:800;text-decoration:none;letter-spacing:0.3px;">${safe(num)}</a>`;
+								}).join('')
+								: `<span style="color:var(--muted);font-size:12px;">No WhatsApp numbers set yet.</span>`
+							}
+						</div>
+					</div>
+				</div>
+				${(state.profile?.is_admin && !state.profile?.is_super_admin) ? `<button type="button" class="text-button" data-action="edit-whatsapp" style="border:1px solid var(--line);padding:6px 12px;border-radius:6px;">Edit WhatsApp</button>` : ''}
+			</div>` : ''}
 		</section>
 		<section class="home-grid page-enter" aria-label="Account overview"><article class="panel wallet-panel"><div class="wallet-top"><span class="label">Total assets (${safe(cur)})</span><button class="icon-button" data-action="toggle-balance" aria-label="Toggle balance visibility">${icon('eye')}</button></div><div class="wallet-total">${balance(wallet?.total_assets)}</div><div class="wallet-breakdown"><div><strong>${balance(wallet?.invest)}</strong><span>Invest wallet</span></div><div><strong>${balance(wallet?.commission)}</strong><span>Commission wallet</span></div></div>${sessionPrompt()}</article>
 			<article class="panel vip-panel"><div><div class="vip-panel-top"><span class="label">${activeEquipment ? 'Active Equipment' : 'Product'}</span><span class="vip-symbol">${icon('vip')}</span></div><div class="vip-tier">${safe(activeEquipment?.product_name || vip?.name || 'Choose a product')}</div><div class="vip-meta">${activeEquipment ? `Indicative: ${money(activeEquipment.daily_income)}/day · Active` : vip ? `Level ${safe(vip.level)} · ${money(vip.deposit_amount)} active` : 'Explore products and choose a plan that fits you.'}</div></div><button class="panel-link" data-page="products"><span>Explore products</span>${icon('arrow')}</button></article></section>
@@ -1863,6 +1885,24 @@ function renderAdmin() {
 				</div>
 			</section>
 
+			<section class="admin-section" style="background:#171f24;border:1px solid #25D36644;border-radius:10px;padding:16px 20px;margin-bottom:20px;">
+				<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+					<div style="display:flex;align-items:center;gap:10px;">
+						<span style="width:30px;height:30px;border-radius:6px;background:#25D366;color:#fff;display:inline-flex;align-items:center;justify-content:center;padding:5px;">${icon('whatsapp')}</span>
+						<div>
+							<h2 style="font-size:15px;margin:0;">WhatsApp Support Numbers</h2>
+							<p style="color:var(--muted);font-size:12px;margin:2px 0 0 0;">Displayed prominently below Community Group Chat on the Home page.</p>
+						</div>
+					</div>
+					${isOpsAdmin ? `<button class="primary-button" data-action="edit-whatsapp" style="padding:6px 14px;font-size:12px;">Edit Numbers ⚙️</button>` : ''}
+				</div>
+				<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
+					${(state.admin?.whatsappNumbers || []).length
+						? (state.admin.whatsappNumbers || []).map((n) => `<span class="tag tag-good" style="font-size:13px;font-weight:700;">${safe(n)}</span>`).join('')
+						: '<span style="color:var(--muted);font-size:12px;">No WhatsApp numbers configured yet.</span>'}
+				</div>
+			</section>
+
 			<section class="admin-section" style="background:#171f24;border:1px solid var(--line);border-radius:10px;padding:16px 20px;margin-bottom:20px;">
 				<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
 					<div>
@@ -2268,6 +2308,7 @@ async function loadPage(page = state.page) {
 				reqs.push(api('admin/currency-rates').catch(() => ({})));
 				reqs.push(api('admin/withdrawal-settings').catch(() => ({})));
 				reqs.push(api('admin/announcements').catch(() => []));
+				reqs.push(api('admin/whatsapp').catch(() => ({ numbers: [] })));
 			}
 			if (role === 'super_admin') {
 				reqs.push(api('super-admin/admins').catch(() => []));
@@ -2293,9 +2334,10 @@ async function loadPage(page = state.page) {
 				if (results[10]?.rates) syncCurrencyRates(results[10]);
 				state.admin.withdrawalSettings = results[11] || { min: 5 };
 				state.admin.announcements = results[12] || [];
+				state.admin.whatsappNumbers = results[13]?.numbers || [];
 			}
 			if (role === 'super_admin') {
-				state.admin.adminsList = results[13] || [];
+				state.admin.adminsList = results[14] || [];
 			}
 		}
 		else if (page === 'mining' && state.token) {
@@ -2845,6 +2887,10 @@ document.addEventListener('click', async (event) => {
 		else if (action === 'edit-currency-rates') {
 			const rates = state.admin?.currencyRates || state.currencyRates;
 			showModal(`<p class="eyebrow">Currency conversion</p><h2 id="modal-title">Set conversion rates</h2><p class="modal-intro">All prices and wallets are stored in USD. Enter how much of each currency equals <strong>1 USD</strong>. Customers who pick EUR or UGX see and pay amounts converted at these rates.</p><form class="form-stack" id="currency-rates-form"><label class="form-field">1 USD = how many EUR?<input name="EUR" type="number" min="0.000001" step="any" value="${safe(rates?.EUR ?? 0.92)}" required></label><label class="form-field">1 USD = how many UGX?<input name="UGX" type="number" min="0.000001" step="any" value="${safe(rates?.UGX ?? 3750)}" required></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Save conversion rates</button></form>`, 'currency-rates');
+		}
+		else if (action === 'edit-whatsapp') {
+			const currentNums = state.admin?.whatsappNumbers || state.home?.whatsapp_numbers || [];
+			showModal(`<p class="eyebrow">WhatsApp Support</p><h2 id="modal-title">Edit WhatsApp Numbers</h2><p class="modal-intro">Enter one or more official WhatsApp numbers (one per line or separated by commas, including country code e.g. <strong>+256700000000</strong>).</p><form class="form-stack" id="whatsapp-form"><label class="form-field">WhatsApp Numbers<textarea name="numbers" rows="3" placeholder="+256700000000&#10;+256750000000">${safe(currentNums.join('\n'))}</textarea></label><p class="form-note" data-form-error></p><button class="primary-button" type="submit">Save WhatsApp Numbers</button></form>`, 'whatsapp');
 		}
 		else if (action === 'edit-withdrawal-min') {
 			const currentMin = state.admin?.withdrawalSettings?.min ?? 5;
@@ -3664,6 +3710,25 @@ document.addEventListener('submit', async (event) => {
 			await api('admin/about/pdf', { method: 'POST', body: fd });
 			toast('About PDF uploaded.');
 			await startAction('about');
+		} catch (error) {
+			errorElement.textContent = error.message;
+		} finally {
+			button.disabled = false;
+		}
+	}
+	else if (form.id === 'whatsapp-form') {
+		event.preventDefault();
+		const button = $('button[type="submit"]', form);
+		const errorElement = $('[data-form-error]', form);
+		button.disabled = true;
+		errorElement.textContent = '';
+		try {
+			const res = await api('admin/whatsapp', { method: 'PUT', body: JSON.stringify({ numbers: form.elements.numbers.value }) });
+			if (state.admin) state.admin.whatsappNumbers = res.numbers || [];
+			if (state.home) state.home.whatsapp_numbers = res.numbers || [];
+			closeModal();
+			toast('WhatsApp numbers updated.');
+			await loadPage(state.page);
 		} catch (error) {
 			errorElement.textContent = error.message;
 		} finally {

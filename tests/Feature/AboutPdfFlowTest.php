@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Models\VipLevel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -79,5 +80,28 @@ class AboutPdfFlowTest extends TestCase
 
         $this->deleteJson("/api/admin/announcements/{$id}")->assertNoContent();
         $this->assertDatabaseMissing('announcements', ['id' => $id]);
+    }
+
+    public function test_operations_admin_can_update_whatsapp_numbers_and_home_exposes_them(): void
+    {
+        VipLevel::firstOrCreate(['level' => 0], ['name' => 'LV0', 'min_deposit' => 0]);
+        $member = User::factory()->create(['is_active' => true, 'is_admin' => false]);
+        $opsAdmin = User::factory()->create([
+            'is_active' => true,
+            'is_admin' => true,
+            'admin_role' => 'admin',
+        ]);
+
+        Sanctum::actingAs($member);
+        $this->putJson('/api/admin/whatsapp', ['numbers' => '+256700111222'])->assertForbidden();
+
+        Sanctum::actingAs($opsAdmin);
+        $this->putJson('/api/admin/whatsapp', ['numbers' => "+256700111222\n+256750333444"])
+            ->assertOk()
+            ->assertJsonPath('numbers', ['+256700111222', '+256750333444']);
+
+        $this->getJson('/api/home-public')
+            ->assertOk()
+            ->assertJsonPath('whatsapp_numbers', ['+256700111222', '+256750333444']);
     }
 }

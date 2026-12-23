@@ -51,6 +51,7 @@ class HomeController extends Controller
             'prices' => $prices->all(),
             'forex' => $forex->rates(),
             'currencies' => $currency->publicPayload(),
+            'whatsapp_numbers' => Setting::get('whatsapp_numbers', []),
             'risk_notice' => null,
         ]);
     }

@@ -135,6 +135,8 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'admin'])->group(f
     Route::put('currency-rates', [AdminController::class, 'saveCurrencyRates']);
     Route::get('withdrawal-settings', [AdminController::class, 'withdrawalSettings']);
     Route::put('withdrawal-settings', [AdminController::class, 'saveWithdrawalSettings']);
+    Route::get('whatsapp', [AdminController::class, 'whatsapp']);
+    Route::put('whatsapp', [AdminController::class, 'saveWhatsapp']);
     Route::put('settings', [AdminController::class, 'saveSettings']);
 
     Route::get('tickets', [AdminController::class, 'tickets']);

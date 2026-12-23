@@ -882,6 +882,44 @@ class AdminController extends Controller
         ]);
     }
 
+    public function whatsapp(Request $r)
+    {
+        abort_unless($r->user()->canAccessTransactions(), 403, 'Unauthorized.');
+
+        return response()->json([
+            'numbers' => Setting::get('whatsapp_numbers', []),
+        ]);
+    }
+
+    public function saveWhatsapp(Request $r)
+    {
+        abort_if($r->user()->isSuperAdmin(), 403, 'Super administrators cannot edit WhatsApp numbers.');
+        abort_unless($r->user()->isOperationsAdmin(), 403, 'Only operational administrators can edit WhatsApp numbers.');
+
+        $d = $r->validate([
+            'numbers' => ['nullable'],
+        ]);
+
+        $raw = $d['numbers'] ?? [];
+        if (is_string($raw)) {
+            $raw = preg_split('/[\r\n,]+/', $raw) ?: [];
+        }
+        $numbers = collect(is_array($raw) ? $raw : [])
+            ->map(fn ($v) => trim((string) $v))
+            ->filter(fn ($v) => $v !== '' && mb_strlen($v) <= 40)
+            ->take(5)
+            ->values()
+            ->all();
+
+        Setting::put('whatsapp_numbers', $numbers);
+        AuditLog::record($r->user()->id, 'whatsapp_numbers.updated', null, ['numbers' => $numbers]);
+
+        return response()->json([
+            'message' => 'WhatsApp numbers updated successfully.',
+            'numbers' => $numbers,
+        ]);
+    }
+
     public function saveSettings(Request $r)
     {
         abort_if($r->user()->isSuperAdmin(), 403, 'Super administrators cannot edit platform settings.');
